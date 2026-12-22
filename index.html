@@ -84,6 +84,7 @@ body:not(.on){background:linear-gradient(#0D0B10,#1b1317 45%,#6b3427 100%) fixed
 .wel{background:none;min-height:0;width:460px;padding:24px}.wel .sp{flex:none;min-height:28px}
 .note .btn{max-width:260px}.gr>.mnav{margin:0;max-width:340px}
 }
+.row.pl .in{width:138px;text-align:right;flex:none}
 </style></head>
 <body><div id="app"></div><div id="nav"></div><div id="sheet"></div><div id="ask"></div><div id="toast" role="status" hidden></div><input type="file" id="file" accept=".json,application/json" hidden>
 <script>/* ClauFin – regras e cálculos (sem tela). Todo dinheiro é guardado em centavos inteiros. */
@@ -160,8 +161,8 @@ function normalize(raw) {
     return { kind, name: S(x.name, 'Renda'), itype: ref(x.itype, o.itypes), person: ref(x.person, o.persons), amount: P(x.amount), date: D(x.date), ...series(x), recs: list(x.recs, [], r => ({ date: D(r.date), amount: P(r.amount), ts: N(r.ts) })), ts: N(x.ts) };
   });
   o.expenses = list(raw.expenses, [], x => {
-    const kind = ['fixed', 'inst', 'once'].includes(x.kind) ? x.kind : 'once';
-    return { kind, name: S(x.name), cat: ref(x.cat, o.cats), person: ref(x.person, o.persons), acc: ref(x.acc, o.accs), amount: P(x.amount), date: D(x.date), n: I(x.n, 1, 420, 1), ...series(x), ts: N(x.ts) };
+    const kind = ['fixed', 'inst', 'once', 'bill'].includes(x.kind) ? x.kind : 'once';
+    return { kind, name: S(x.name), cat: ref(x.cat, o.cats), person: ref(x.person, o.persons), acc: ref(x.acc, o.accs), amount: P(x.amount), date: D(x.date), n: I(x.n, 1, 420, 1), ...series(x), ts: N(x.ts), ...(kind === 'bill' ? { bill: YM(x.bill, nowYM()) } : {}) };
   });
   o.payments = list(raw.payments, [], x => ({ acc: S(x.acc), bill: YM(x.bill, nowYM()), date: D(x.date), amount: P(x.amount), ts: N(x.ts) }));
   o.goals = list(raw.goals, [], x => ({
@@ -197,7 +198,8 @@ function expensesOf(M) {
   for (const e of DB.expenses) {
     const acc = by(DB.accs, e.acc);
     const base = { id: e.id, name: e.name || by(DB.cats, e.cat).name, cat: e.cat, person: e.person, acc: e.acc, kind: e.kind };
-    if (e.kind === 'fixed') {
+    if (e.kind === 'bill') { if (e.bill === M) out.push({ ...base, date: e.date, pm: M, amount: e.amount }); }
+    else if (e.kind === 'fixed') {
       for (let k = 0; k <= 2; k++) {
         const pm = ymAdd(M, -k);
         if (pm < e.start || (e.end && pm > e.end)) continue;
@@ -255,7 +257,7 @@ function cash(a, b, since) {
   for (let M = a.slice(0, 7); M <= b.slice(0, 7); M = ymAdd(M, 1)) {
     for (const i of incomesOf(M)) if (i.kind !== 'variable' && ok(i.date, i.kind === 'once' ? DB.incomes.find(x => x.id === i.id).ts : 0)) t += i.amount;
     for (const e of expensesOf(M)) {
-      if (by(DB.accs, e.acc).type === 'credit') continue;
+      if (e.kind === 'bill' || by(DB.accs, e.acc).type === 'credit') continue;
       const d = e.kind === 'inst' ? dateIn(M, +e.date.slice(8)) : e.date;
       if (ok(d, e.kind === 'once' ? DB.expenses.find(x => x.id === e.id).ts : 0)) t -= e.amount;
     }
@@ -342,16 +344,27 @@ function openBills(acc) {
 }
 const creditCards = () => DB.accs.filter(a => a.type === 'credit');
 const creditDue = acc => sum(openBills(acc).map(b => b.rest));
+const lastBill = acc => DB.expenses.filter(e => e.acc === acc.id && (e.kind === 'inst' || e.kind === 'bill')).map(e => e.kind === 'bill' ? e.bill : ymAdd(billMonth(e.date, acc), e.n - 1)).sort().pop();
+/* Valor digitado por fatura (kind 'bill'): guarda só a diferença entre o total do banco e o que já está lançado.
+   Em faturas futuras, assinaturas (gasto fixo) ficam de fora da conta, porque o banco ainda não as mostra. */
+const manualBill = (acc, B) => DB.expenses.find(e => e.kind === 'bill' && e.acc === acc.id && e.bill === B);
+function listedBill(acc, B) {
+  const td = todayISO(), later = B > billMonth(td, acc);
+  return sum(expensesOf(B).filter(e => e.acc === acc.id && e.kind !== 'bill' && (later ? e.kind !== 'fixed' : e.date <= td)).map(e => e.amount));
+}
+function setBill(acc, B, total, cat, person) {
+  const amount = total - listedBill(acc, B), old = manualBill(acc, B); if (amount < 0) return false;
+  DB.expenses = DB.expenses.filter(e => e !== old);
+  if (amount) DB.expenses.push({ id: old ? old.id : uid(), kind: 'bill', bill: B, name: 'Valor da fatura', cat, person, acc: acc.id, amount, date: old ? old.date : todayISO(), n: 1, day: 1, hist: [{ from: B, amount }], over: {}, start: B, end: null, ts: old ? old.ts : Date.now() });
+  memo = {}; return true;
+}
 function creditLater(acc) {
   const td = todayISO(); let t = 0, B = ymAdd(billMonth(td, acc), 1);
-  const ends = DB.expenses.filter(e => e.acc === acc.id && e.kind === 'inst').map(e => ymAdd(billMonth(e.date, acc), e.n - 1));
-  const last = ends.sort().pop(); if (!last) return 0;
-  for (; B <= last; B = ymAdd(B, 1)) t += sum(expensesOf(B).filter(e => e.acc === acc.id && e.kind === 'inst' && e.date <= td).map(e => e.amount));
+  const last = lastBill(acc); if (!last) return 0;
+  for (; B <= last; B = ymAdd(B, 1)) t += sum(expensesOf(B).filter(e => e.acc === acc.id && (e.kind === 'inst' || e.kind === 'bill') && e.date <= td).map(e => e.amount));
   return t;
 }
 const cardUsed = acc => creditDue(acc) + creditLater(acc);
-/* Data que cai dentro da fatura B, para lançar um valor de abertura nela. */
-function dateForBill(acc, B) { const d = new Date(todayISO() + 'T12:00:00'); for (let i = 0; i < 400; i++) { const x = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); if (billMonth(x, acc) === B) return x; d.setDate(d.getDate() - 1); } return todayISO(); }
 
 /* ---------- Texto para o Claude ---------- */
 function claudeReport(hideNames) {
@@ -369,7 +382,7 @@ function claudeReport(hideNames) {
   for (const k of [0, -1, -2]) {
     const M = ymAdd(now, k), ex = expensesOf(M); if (!ex.length) continue;
     L.push('', `## Gastos de ${M}`);
-    for (const c of DB.cats) { const l = ex.filter(e => e.cat === c.id); if (!l.length) continue; L.push(`- **${c.name}**: ${R(sum(l.map(e => e.amount)))}${c.limit ? ' (limite ' + R(c.limit) + ')' : ''}`); for (const e of l) L.push(`  - ${e.date} ${e.name}: ${R(e.amount)}, ${{ fixed: 'fixo', once: 'avulso', inst: 'parcela ' + e.k + '/' + e.n }[e.kind]}, ${by(DB.accs, e.acc).name}, ${pn(e.person)}`); }
+    for (const c of DB.cats) { const l = ex.filter(e => e.cat === c.id); if (!l.length) continue; L.push(`- **${c.name}**: ${R(sum(l.map(e => e.amount)))}${c.limit ? ' (limite ' + R(c.limit) + ')' : ''}`); for (const e of l) L.push(`  - ${e.date} ${e.name}: ${R(e.amount)}, ${{ fixed: 'fixo', once: 'avulso', inst: 'parcela ' + e.k + '/' + e.n, bill: 'valor digitado da fatura' }[e.kind]}, ${by(DB.accs, e.acc).name}, ${pn(e.person)}`); }
   }
   if (DB.goals.length) { L.push('', `## Guardado: ${R(totalSaved())}`); for (const g of DB.goals.filter(x => !x.target)) L.push(`- Caixinha ${g.name}${g.reserve ? ' (reserva de emergência)' : ''}: ${R(goalSaved(g))}`); for (const g of DB.goals.filter(x => x.target)) { const c = goalCheck(g); L.push(`- ${g.name}${g.reserve ? ' (reserva de emergência)' : ''}: ${R(c.saved)} de ${R(g.target)} até ${g.deadline}. Guardar ${R(c.need)}/mês. ${c.title}.${g.rate ? ' Rendimento informado: ' + g.rate + '% ao mês.' : ''}`); } }
   return L.join('\n');
@@ -401,7 +414,7 @@ function demoData() {
   d.goals.push({ id: uid(), name: 'Viagem', target: 600000, initial: 80000, deadline: ymAdd(n, 8), rate: 0, reserve: false, moves: [] });
   return d;
 }
-if (typeof module !== 'undefined') module.exports = { blank, normalize, billMonth, parcel, expensesOf, incomesOf, month, goalPlan, goalCheck, health, claudeReport, demoData, cardUsed, openBills, creditDue, creditLater, dateForBill, balanceNow, balanceEnd, totalSaved, todayISO, dateIn, ymAdd, nowYM, amtAt, set: d => { DB = d; memo = {}; } };
+if (typeof module !== 'undefined') module.exports = { blank, normalize, billMonth, parcel, expensesOf, incomesOf, month, goalPlan, goalCheck, health, claudeReport, demoData, cardUsed, openBills, creditDue, creditLater, setBill, listedBill, manualBill, balanceNow, balanceEnd, totalSaved, todayISO, dateIn, ymAdd, nowYM, amtAt, set: d => { DB = d; memo = {}; } };
 /* ClauFin – telas */
 
 const $ = s => document.querySelector(s);
@@ -517,6 +530,18 @@ function cHist() {
 }
 
 const segList = () => `<div class="seg">${[['exp', 'Gastos'], ['cred', 'Crédito'], ['inc', 'Rendas']].map(([v, t]) => `<button class="${seg === v ? 'on' : ''}" data-a="seg" data-v="${v}">${t}</button>`).join('')}</div>`;
+function nextBills(a) {
+  const cur = billMonth(todayISO(), a), last = lastBill(a), out = []; if (!last) return out;
+  for (let B = ymAdd(cur, 1); B <= last && out.length < 36; B = ymAdd(B, 1)) { const t = sum(expensesOf(B).filter(e => e.acc === a.id).map(e => e.amount)); if (t) out.push({ B, t }); }
+  return out;
+}
+const planMonths = d => Array.from({ length: d.count }, (_, k) => ymAdd(d.first, k));
+const planTotal = d => sum(planMonths(d).map(B => d['m' + B] || 0));
+function planFill(d) { const a = by(DB.accs, d.acc); for (const B of planMonths(d)) if (d['m' + B] == null) { const m = manualBill(a, B); d['m' + B] = listedBill(a, B) + (m ? m.amount : 0); } return d; }
+function openPlan(id) {
+  const a = by(DB.accs, id), first = billMonth(todayISO(), a), last = lastBill(a), m = DB.expenses.find(e => e.kind === 'bill' && e.acc === id);
+  open('plan', planFill({ acc: id, first, count: Math.min(60, Math.max(12, last ? ymDiff(first, last) + 1 : 0)), cat: m ? m.cat : DB.cats[DB.cats.length - 1].id, person: m ? m.person : DB.persons[0].id }));
+}
 function vCred() {
   const c = creditCards(), st = { open: 'Fatura atual', closed: 'Fatura fechada', late: 'Fatura vencida' };
   const body = c.length ? c.map(a => {
@@ -524,7 +549,7 @@ function vCred() {
     return `<section class="sec"><h2>${esc(a.name)}<button data-a="ed" data-k="accs" data-v="${esc(a.id)}">Editar</button></h2>${openBills(a).map(b => `<div class="ver"><div class="mu sm ${b.state === 'late' ? 'cr' : ''}">${st[b.state]} · ${b.state === 'late' ? 'venceu' : 'vence'} ${dBR(b.due)}${b.state === 'open' ? ` · fecha dia ${a.close}` : ''}</div><div class="big num">${brl(b.rest)}</div>${b.paid ? `<p class="num">${brl(b.total)} em compras, ${brl(b.paid)} já pago</p>` : ''}
     <div class="two" style="margin-top:12px">${b.rest ? `<button class="btn p" data-a="pay" data-v="${esc(a.id)}" data-m="${b.B}">Zerar fatura</button>` : ""}<button class="btn alt" data-a="setbill" data-v="${esc(a.id)}" data-m="${b.B}">Ajustar valor</button></div>
     ${b.items.map(e => `<button class="row" data-a="edexp" data-v="${esc(e.id)}" data-m="${e.pm}"><i class="dot" style="background:${by(DB.cats, e.cat).color}"></i><span class="m"><b>${esc(e.name)}</b><small>${dBR(e.date)}${DB.persons.length > 1 ? ' · ' + esc(by(DB.persons, e.person).name) : ''}${e.kind === 'inst' ? ` · ${e.k} de ${e.n}` : ''}</small></span><span class="num">${brl(e.amount)}</span></button>`).join('') || '<p style="margin-top:12px">Nenhuma compra lançada nesta fatura. Já tem um valor nela? Toque em “Ajustar valor”.</p>'}</div>`).join('')}
-    ${later ? `<div class="row"><span class="m"><b>Parcelas das próximas faturas</b></span><span class="num">${brl(later)}</span></div>` : ''}
+    <h2 style="margin-top:20px">Próximas faturas${later ? `<span class="num mu" style="font-size:16px">${brl(later)}</span>` : ''}</h2>${nextBills(a).map(x => `<button class="row" data-a="plan" data-v="${esc(a.id)}"><span class="m">${cap1(mFull(x.B))}</span><span class="num">${brl(x.t)}</span></button>`).join('') || '<p class="mu">Já tem parcelas nos próximos meses? Digite o valor de cada fatura.</p>'}<button class="btn" style="margin-top:12px" data-a="plan" data-v="${esc(a.id)}">Digitar valores por mês</button>
     ${pays.length ? `<p class="mu sm" style="margin-top:16px">Pagamentos</p>${pays.map(p => `<div class="row"><span class="m">${dBR(p.date)}<small>Fatura de ${mName(p.bill)}</small></span><span class="num">${brl(p.amount)}</span><button style="width:44px;height:44px;display:grid;place-items:center" data-a="delpay" data-v="${esc(p.id)}" aria-label="Desfazer pagamento">${ic('x', 'mu')}</button></div>`).join('')}` : ''}</section>`;
   }).join('') : `<div class="empty"><b>Nenhum cartão cadastrado</b>Informe o dia que fecha e o dia que vence. O app separa as faturas para você.</div>`;
   return `<div class="top"><h1>Lançamentos</h1></div><div class="pg gr">${segList()}${c.length ? `<p class="mu" style="padding-top:8px">A pagar no crédito: <b class="num" style="color:var(--tx)">${brl(sum(c.map(creditDue)))}</b></p>` : ''}${body}<button class="btn ${c.length ? '' : 'p'}" data-a="ed" data-k="accs">${c.length ? 'Adicionar outro cartão' : 'Cadastrar cartão'}</button></div>`;
@@ -535,7 +560,7 @@ function vList() {
   const ok = x => !fp || x.person === fp; let H = '', L;
   if (seg === 'exp') {
     L = expensesOf(M).filter(ok);
-    const G = [['fixed', 'Fixos'], ['once', 'Avulsos'], ['inst', 'Parcelados']];
+    const G = [['fixed', 'Fixos'], ['once', 'Avulsos'], ['inst', 'Parcelados'], ['bill', 'Faturas digitadas']];
     H = G.map(([k, t]) => { const g = L.filter(e => e.kind === k); return g.length ? `<section class="sec"><h2>${t}<span class="num mu" style="font-size:16px">${brl(sum(g.map(e => e.amount)))}</span></h2>${g.map(e => `<button class="row" data-a="edexp" data-v="${esc(e.id)}" data-m="${e.pm}"><i class="dot" style="background:${by(DB.cats, e.cat).color}"></i><span class="m"><b>${esc(e.name)}</b><small>${dBR(e.date)} · ${esc(by(DB.accs, e.acc).name)}${DB.persons.length > 1 ? ' · ' + esc(by(DB.persons, e.person).name) : ''}${e.kind === 'inst' ? ` · ${e.k} de ${e.n}` : ''}</small></span><span class="num">${brl(e.amount)}</span></button>`).join('')}</section>` : ''; }).join('');
   } else {
     L = incomesOf(M).filter(ok);
@@ -582,6 +607,9 @@ const scopeF = d => d.old != null ? `<div class="f"><div class="l">Se mudar o va
 const billHint = d => { if (d.kind === 'fixed' || by(DB.accs, d.acc).type !== 'credit' || !d.date) return ''; const b = billMonth(d.date, by(DB.accs, d.acc)); return d.kind === 'inst' ? `A 1ª parcela entra na fatura de ${mName(b)}. ${d.n > 1 && d.amount ? d.n + 'x de ' + brl(parcel(d.amount, d.n, 1)) : ''}` : `Entra na fatura que vence em ${mName(b)}.`; };
 
 const SH = {
+  plan: d => { const a = by(DB.accs, d.acc); return sheet('Faturas do ' + a.name, `<p class="mu">Copie do app do banco o total de cada fatura. Deixe vazio o mês que não tem nada.</p>${planMonths(d).map((B, i) => `<div class="row pl"><label class="m" for="p${B}"><b>${cap1(mFull(B))}</b><small>${i ? 'vence' : 'fatura atual, vence'} ${dBR(dateIn(B, a.due))}</small></label><input class="in num" id="p${B}" data-c="m${B}" inputmode="numeric" placeholder="0,00" value="${d['m' + B] ? nf(d['m' + B]) : ''}"></div>`).join('')}${d.count < 60 ? '<button class="btn" data-a="planmore">Mostrar mais 12 meses</button>' : ''}
+    ${DB.expenses.some(e => e.acc === a.id && e.kind === 'fixed') ? '<p class="mu sm" style="margin-top:12px">Assinaturas que você cadastrou como gasto “Todo mês” somam por fora nos próximos meses. Não inclua aqui.</p>' : ''}
+    ${chips('cat', DB.cats, d.cat, 'Categoria destes valores')}${DB.persons.length > 1 ? chips('person', DB.persons, d.person, 'De quem são') : ''}`, `<p style="display:flex;justify-content:space-between;margin-bottom:10px"><span class="mu">Total</span><b class="num" id="ptot">${brl(planTotal(d))}</b></p><button class="btn p" data-a="save">Salvar faturas</button>`); },
   pay: d => sheet('Zerar fatura', `<p class="mu">Fatura de ${esc(by(DB.accs, d.acc).name)} que vence em ${dBR(d.due)}. Se pagou só uma parte, mude o valor.</p>${money('amount', d.amount)}<p class="mu sm" style="margin-top:12px">O valor sai do seu disponível hoje. As compras já contam como gasto no mês do vencimento, então não lance o pagamento de novo.</p>`, `<button class="btn p" data-a="save">Paguei</button>`),
   setbill: d => sheet('Ajustar fatura', `<p class="mu">Digite o valor que aparece no app do cartão. A diferença entra como um gasto no crédito.</p>${money('amount', d.amount)}<p class="mu sm num" style="margin-top:8px">Lançado até agora: ${brl(d.cur)}</p>${chips('cat', DB.cats, d.cat, 'Categoria da diferença')}${DB.persons.length > 1 ? chips('person', DB.persons, d.person, 'De quem é') : ''}`, `<button class="btn p" data-a="save">Salvar</button>`),
   bal: d => sheet('Saldo atual', `<p class="mu">Some o que tem nas contas e em dinheiro. Deixe de fora o que está em caixinhas e metas.</p>${money('amount', d.amount)}<button class="sw ${d.neg ? 'on' : ''}" role="switch" aria-checked="${!!d.neg}" data-a="tog" data-k="neg" style="margin-top:8px"><span>Estou no negativo</span><i></i></button><p class="mu sm" style="margin-top:8px">Daqui em diante o saldo muda sozinho: rendas e gastos fixos entram no dia marcado, e o cartão sai quando você zera a fatura. Se não bater com o banco, é só corrigir aqui.</p>`, `<button class="btn p" data-a="save">Salvar saldo</button>`),
@@ -660,13 +688,17 @@ const clampDay = v => Math.min(31, Math.max(1, v || 1));
 
 function doSave() {
   const { t, d } = S, name = (d.name || '').trim();
+  if (t === 'plan') {
+    const a = by(DB.accs, d.acc), L = planMonths(d), bad = L.find(B => (d['m' + B] || 0) < listedBill(a, B));
+    if (bad) return toast(`${cap1(mFull(bad))} já tem ${brl(listedBill(a, bad))} em compras lançadas. O total não pode ser menor.`);
+    L.forEach(B => setBill(a, B, d['m' + B] || 0, d.cat, d.person)); S = null; commit(); return toast('Faturas salvas');
+  }
   if (t === 'pay') {
     if (!d.amount) return toast('Coloque o valor pago.'); if (d.amount > d.max) return toast('É mais do que a fatura. Ajuste o valor dela primeiro.');
     DB.payments.push({ id: uid(), acc: d.acc, bill: d.bill, date: todayISO(), amount: d.amount, ts: Date.now() }); S = null; commit(); return toast(d.amount === d.max ? 'Fatura zerada' : 'Pagamento registrado');
   }
   if (t === 'setbill') {
-    const df = d.amount - d.cur; if (df < 0) return toast('Já há mais que isso lançado. Edite ou apague uma compra.');
-    if (df) { const date = dateForBill(by(DB.accs, d.acc), d.bill), ym = date.slice(0, 7); DB.expenses.push({ id: uid(), kind: 'once', name: 'Ajuste da fatura', cat: d.cat, person: d.person, acc: d.acc, amount: df, date, n: 1, day: 1, hist: [{ from: ym, amount: df }], over: {}, start: ym, end: null, ts: Date.now() }); }
+    if (!setBill(by(DB.accs, d.acc), d.bill, d.amount, d.cat, d.person)) return toast('Suas compras lançadas já passam disso. Edite ou apague uma delas.');
     S = null; commit(); return toast('Fatura ajustada');
   }
   if (t === 'bal') { DB.settings.balance = { amount: d.neg ? -d.amount : d.amount, date: todayISO(), ts: Date.now() }; S = null; commit(); return toast('Saldo salvo'); }
@@ -698,7 +730,7 @@ function doSave() {
   } else if (t === 'ed') {
     if (!name) return toast('Coloque um nome.');
     const { k, back, ...o } = d; o.name = name; o.id = o.id || uid(); if (k === 'accs') { o.close = clampDay(o.close); o.due = clampDay(o.due); }
-    put(k, o); S = back || null; if (back && k === 'accs') back.d.acc = o.id; commit(); toast('Salvo');
+    put(k, o); S = back || null; if (back && k === 'accs') back.d.acc = o.id; commit(); if (!d.id && !back && k === 'accs' && o.type === 'credit') { openPlan(o.id); return toast('Cartão salvo. Agora, as faturas.'); } toast('Salvo');
   }
 }
 function doDel() {
@@ -711,8 +743,8 @@ function doDel() {
   if (t === 'box') return ask('Apagar a caixinha?', 'O valor sai do total e não volta para o disponível. Se gastou ou resgatou, use “Retirei” antes.', [['Apagar caixinha', 'd', () => { DB.goals = DB.goals.filter(g => g.id !== d.id); fin('Caixinha apagada'); }]]);
   if (t === 'goal') return ask('Apagar a meta?', 'O histórico dela também some.', [['Apagar meta', 'd', () => { DB.goals = DB.goals.filter(g => g.id !== d.id); fin('Meta apagada'); }]]);
   if (t === 'ed') {
-    const f = { persons: 'person', accs: 'acc', cats: 'cat', itypes: 'itype' }[d.k], to = DB[d.k].find(x => x.id !== d.id), use = [...DB.expenses, ...DB.incomes].filter(x => x[f] === d.id);
-    ask(`Apagar “${d.name}”?`, use.length ? `${plural(use.length, 'lançamento passa', 'lançamentos passam')} para “${to.name}”.` : 'Nenhum lançamento usa este item.', [['Apagar', 'd', () => { use.forEach(x => x[f] = to.id); DB[d.k] = DB[d.k].filter(x => x.id !== d.id); if (fp === d.id) fp = ''; fin('Apagado'); }]]);
+    const f = { persons: 'person', accs: 'acc', cats: 'cat', itypes: 'itype' }[d.k], to = DB[d.k].find(x => x.id !== d.id), use = [...DB.expenses, ...DB.incomes].filter(x => x[f] === d.id && !(d.k === 'accs' && x.kind === 'bill'));
+    ask(`Apagar “${d.name}”?`, use.length ? `${plural(use.length, 'lançamento passa', 'lançamentos passam')} para “${to.name}”.` : d.type === 'credit' ? 'Os valores de fatura digitados também somem.' : 'Nenhum lançamento usa este item.', [['Apagar', 'd', () => { if (d.k === 'accs') DB.expenses = DB.expenses.filter(x => !(x.kind === 'bill' && x.acc === d.id)); use.forEach(x => x[f] = to.id); DB[d.k] = DB[d.k].filter(x => x.id !== d.id); if (fp === d.id) fp = ''; fin('Apagado'); }]]);
   }
 }
 
@@ -740,11 +772,13 @@ const ACT = {
   goal: e => open('goalv', { id: e.v, mk: 'in', amount: 0 }), edgoal: e => { const g = DB.goals.find(x => x.id === e.v); if (!isGoal(g)) return open('box', { ...g }); open('goal', { ...g, months: goalPlan(g).n, rateS: g.rate ? String(g.rate).replace('.', ',') : '' }); },
   cred: () => { tab = 'list'; seg = 'cred'; scrollTo(0, 0); render(); },
   pay: e => { const a = by(DB.accs, e.v), b = openBills(a).find(x => x.B === e.m); if (!b || !b.rest) return toast('Esta fatura já está zerada.'); open('pay', { acc: a.id, bill: b.B, due: b.due, amount: b.rest, max: b.rest }); },
-  setbill: e => { const a = by(DB.accs, e.v), b = openBills(a).find(x => x.B === e.m); open('setbill', { acc: a.id, bill: b.B, cur: b.total, amount: b.total, cat: DB.cats[DB.cats.length - 1].id, person: DB.persons[0].id }); },
+  setbill: e => { const a = by(DB.accs, e.v), b = openBills(a).find(x => x.B === e.m); open('setbill', { acc: a.id, bill: b.B, cur: b.total, amount: b.total, cat: (manualBill(a, b.B) || { cat: DB.cats[DB.cats.length - 1].id }).cat, person: (manualBill(a, b.B) || { person: DB.persons[0].id }).person }); },
+  plan: e => openPlan(e.v), planmore: () => { S.d.count = Math.min(60, S.d.count + 12); planFill(S.d); rSheet(); },
   delpay: e => ask('Desfazer este pagamento?', 'O valor volta para o disponível e para a fatura.', [['Desfazer', 'd', () => { DB.payments = DB.payments.filter(p => p.id !== e.v); commit(); }]]),
   gseg: e => { gseg = e.v; render(); }, saved: () => { gseg = DB.goals.some(g => !isGoal(g)) ? 'box' : 'goal'; tab = 'goals'; scrollTo(0, 0); render(); },
   newbox: () => open('box', { name: '', initial: 0, reserve: false }), togoal: e => { const g = DB.goals.find(x => x.id === e.v); open('goal', { ...g, months: 12, rateS: '' }); },
-  edexp: e => open('exp', edit(DB.expenses.find(x => x.id === e.v), e.m)), edinc: e => open('inc', edit(DB.incomes.find(x => x.id === e.v), e.m)), varinc: e => open('varinc', { id: e.v, amount: 0, date: newDate() }),
+  edexp: e => { const x = DB.expenses.find(z => z.id === e.v); return x.kind === 'bill' ? openPlan(x.acc) : ACT.edexp2(e); },
+  edexp2: e => open('exp', edit(DB.expenses.find(x => x.id === e.v), e.m)), edinc: e => open('inc', edit(DB.incomes.find(x => x.id === e.v), e.m)), varinc: e => open('varinc', { id: e.v, amount: 0, date: newDate() }),
   bal: () => { const b = DB.settings.balance ? balanceNow() : 0; open('bal', { amount: Math.abs(b), neg: b < 0 }); }, health: () => open('health'), claude: () => open('claude', { hide: false }), close, save: doSave, del: doDel, backup, pick: () => $('#file').click(),
   ed: e => { const x = DB[e.k].find(z => z.id === e.v), n = DB[e.k].length, back = S && S.t === 'exp' ? S : null; open('ed', { k: e.k, back, ...(x || { name: '', ...{ persons: { color: COLORS[(n * 4) % 10] }, cats: { color: COLORS[n % 10], limit: 0 }, accs: { type: 'credit', close: 1, due: 10, limit: 0 }, itypes: {} }[e.k] }) }); },
   set: e => { if (e.k === 'switch') { const a = S.d.amount, n = S.d.name; S = null; open(e.v, { ...(e.v === 'inc' ? newInc() : newExp()), amount: a, name: n }); return; } S.d[e.k] = e.v; if (e.k === 'kind') { if (e.v === 'fixed' || e.v === 'variable') { S.d.start = S.d.start || M; } else S.d.date = S.d.date || newDate(); } rSheet(); },
@@ -761,7 +795,7 @@ document.addEventListener('click', ev => { const b = ev.target.closest('[data-a]
 const maskCents = el => { const c = Math.min(99999999999, parseInt(el.value.replace(/\D/g, '') || '0', 10)); el.value = c ? nf(c) : ''; try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} return c; };
 document.addEventListener('input', ev => {
   const el = ev.target, k = el.dataset;
-  if (S) { if (k.c) S.d[k.c] = maskCents(el); else if (k.n) S.d[k.n] = parseInt(el.value.replace(/\D/g, ''), 10) || 0; else if (k.f) S.d[k.f] = el.value; if (S.t === 'goal') $('#verd').innerHTML = verdict(draftGoal(S.d)); if (S.t === 'exp') $('#hint').textContent = billHint(S.d); }
+  if (S) { if (k.c) S.d[k.c] = maskCents(el); else if (k.n) S.d[k.n] = parseInt(el.value.replace(/\D/g, ''), 10) || 0; else if (k.f) S.d[k.f] = el.value; if (S.t === 'goal') $('#verd').innerHTML = verdict(draftGoal(S.d)); if (S.t === 'plan') $('#ptot').textContent = brl(planTotal(S.d)); if (S.t === 'exp') $('#hint').textContent = billHint(S.d); }
   else if (k.ve != null) maskCents(el);
 });
 document.addEventListener('change', ev => {
