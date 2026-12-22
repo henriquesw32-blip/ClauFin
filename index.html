@@ -51,6 +51,7 @@ nav{position:fixed;z-index:5;left:0;right:0;bottom:0;background:color-mix(in srg
 .wel{min-height:100dvh;display:flex;flex-direction:column;padding:calc(40px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom));background:linear-gradient(#0D0B10,#1b1317 45%,#6b3427 100%);color:#FFF6EC}.wel img{width:92px;height:92px;border-radius:22px}.wel h1{font-size:40px;letter-spacing:-.03em;margin:18px 0 6px}.wel p{color:#E9DDD1}.wel .in{background:rgba(0,0,0,.35);color:#fff}.wel .f>label{color:#E9DDD1}.wel .btn:not(.p){background:rgba(0,0,0,.4);color:#fff}.wel .sp{flex:1;min-height:24px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .row small.num,.row small .num{font-weight:400}.row>.num{min-width:104px;text-align:right}.row .sw{flex:1;width:auto}.sec+.btn{margin-top:18px}
+.balb{display:block;width:100%;text-align:center}.balb span{display:block}.balb .lab+.big{margin:2px 0 4px}
 </style></head>
 <body><div id="app"></div><div id="nav"></div><div id="sheet"></div><div id="ask"></div><div id="toast" role="status" hidden></div><input type="file" id="file" accept=".json,application/json" hidden>
 <script>/* ClauFin – regras e cálculos (sem tela). Todo dinheiro é guardado em centavos inteiros. */
@@ -73,7 +74,7 @@ function blank() {
   return {
     app: 'ClauFin', schema: 1, savedAt: 0, lastBackup: null, started: false, demo: false,
     settings: {
-      accent: '#D97757', theme: 'dark', varEst: null, health: { ...DEFAULT_HEALTH },
+      accent: '#D97757', theme: 'dark', varEst: null, balance: null, health: { ...DEFAULT_HEALTH },
       home: Object.keys(HOME_CARDS).map(id => ({ id, on: true })),
     },
     persons: [{ id: 'eu', name: 'Eu', color: '#D97757' }],
@@ -107,6 +108,7 @@ function normalize(raw) {
   o.settings.accent = C(s.accent) === '#9A948C' ? b.settings.accent : s.accent;
   o.settings.theme = ['dark', 'light', 'auto'].includes(s.theme) ? s.theme : 'dark';
   o.settings.varEst = s.varEst == null ? null : P(s.varEst);
+  o.settings.balance = s.balance && typeof s.balance === 'object' ? { amount: N(s.balance.amount), date: D(s.balance.date), ts: N(s.balance.ts) } : null;
   for (const k in DEFAULT_HEALTH) o.settings.health[k] = I(s.health && s.health[k], 0, 1000, DEFAULT_HEALTH[k]);
   const seen = A(s.home).filter((h, i, a) => HOME_CARDS[h.id] && a.findIndex(z => z.id === h.id) === i).map(h => ({ id: h.id, on: !!h.on }));
   o.settings.home = seen.concat(b.settings.home.filter(h => !seen.some(z => z.id === h.id)));
@@ -122,15 +124,15 @@ function normalize(raw) {
   };
   o.incomes = list(raw.incomes, [], x => {
     const kind = ['fixed', 'variable', 'once'].includes(x.kind) ? x.kind : 'once';
-    return { kind, name: S(x.name, 'Renda'), itype: ref(x.itype, o.itypes), person: ref(x.person, o.persons), amount: P(x.amount), date: D(x.date), ...series(x), recs: list(x.recs, [], r => ({ date: D(r.date), amount: P(r.amount) })) };
+    return { kind, name: S(x.name, 'Renda'), itype: ref(x.itype, o.itypes), person: ref(x.person, o.persons), amount: P(x.amount), date: D(x.date), ...series(x), recs: list(x.recs, [], r => ({ date: D(r.date), amount: P(r.amount), ts: N(r.ts) })), ts: N(x.ts) };
   });
   o.expenses = list(raw.expenses, [], x => {
     const kind = ['fixed', 'inst', 'once'].includes(x.kind) ? x.kind : 'once';
-    return { kind, name: S(x.name), cat: ref(x.cat, o.cats), person: ref(x.person, o.persons), acc: ref(x.acc, o.accs), amount: P(x.amount), date: D(x.date), n: I(x.n, 1, 420, 1), ...series(x) };
+    return { kind, name: S(x.name), cat: ref(x.cat, o.cats), person: ref(x.person, o.persons), acc: ref(x.acc, o.accs), amount: P(x.amount), date: D(x.date), n: I(x.n, 1, 420, 1), ...series(x), ts: N(x.ts) };
   });
   o.goals = list(raw.goals, [], x => ({
     name: S(x.name, 'Meta'), target: P(x.target), initial: P(x.initial), deadline: YM(x.deadline, ymAdd(nowYM(), 12)), rate: Math.min(10, Math.max(0, Number(x.rate) || 0)), reserve: !!x.reserve,
-    moves: list(x.moves, [], m => ({ date: D(m.date), amount: N(m.amount), kind: m.kind === 'yield' ? 'yield' : 'move' })),
+    moves: list(x.moves, [], m => ({ date: D(m.date), amount: N(m.amount), kind: m.kind === 'yield' ? 'yield' : 'move', ts: N(m.ts) })),
   }));
   return o;
 }
@@ -211,6 +213,30 @@ function month(M) {
   return memo[key] = { inc, exp, extra, proj: exp + extra, left: inc - exp, projLeft: inc - exp - extra, credit };
 }
 
+/* ---------- Saldo ----------
+   Parte do valor que você informou e soma o que entrou e saiu depois dele. Crédito só sai no vencimento da fatura.
+   No mesmo dia do saldo, só conta o que foi registrado depois de informá-lo. */
+function cash(a, b, since) {
+  const ok = (date, ts) => date <= b && (date > a || (date === a && since && ts > since)); let t = 0;
+  for (let M = a.slice(0, 7); M <= b.slice(0, 7); M = ymAdd(M, 1)) {
+    for (const i of incomesOf(M)) if (i.kind !== 'variable' && ok(i.date, i.kind === 'once' ? DB.incomes.find(x => x.id === i.id).ts : 0)) t += i.amount;
+    for (const e of expensesOf(M)) {
+      const acc = by(DB.accs, e.acc), cr = acc.type === 'credit';
+      const d = cr ? dateIn(M, acc.due) : e.kind === 'inst' ? dateIn(M, +e.date.slice(8)) : e.date;
+      if (ok(d, !cr && e.kind === 'once' ? DB.expenses.find(x => x.id === e.id).ts : 0)) t -= e.amount;
+    }
+  }
+  for (const i of DB.incomes) if (i.kind === 'variable') for (const r of i.recs) if (ok(r.date, r.ts)) t += r.amount;
+  for (const g of DB.goals) for (const m of g.moves) if (m.kind === 'move' && ok(m.date, m.ts)) t -= m.amount;
+  return t;
+}
+function balanceNow() { const s = DB.settings.balance; return s ? s.amount + cash(s.date, todayISO(), s.ts) : null; }
+function balanceEnd() {
+  const s = DB.settings.balance; if (!s) return null;
+  const now = nowYM(), wait = sum(incomesOf(now).filter(i => i.kind === 'variable').map(i => Math.max(0, i.est - i.got)));
+  return balanceNow() + cash(todayISO(), dateIn(now, 31), 0) + wait - month(now).extra;
+}
+
 /* ---------- Metas ---------- */
 const goalSaved = g => g.initial + sum(g.moves.map(m => m.amount));
 function goalPlan(g) {
@@ -227,7 +253,7 @@ function goalCheck(g) {
   const p = goalPlan(g), now = nowYM();
   if (p.done) return { ...p, status: 'g', title: 'Meta alcançada' };
   const others = DB.goals.filter(o => o.id !== g.id).map(o => ({ o, p: goalPlan(o) })).filter(x => !x.p.done);
-  const spare = k => { const M = ymAdd(now, k); return month(M).projLeft - sum(others.filter(x => k < x.p.n).map(x => x.p.need)); };
+  const spare = k => { const M = ymAdd(now, k); let left = month(M).projLeft; if (k === 0 && left < 0 && DB.settings.balance) left = Math.max(left, Math.min(0, balanceEnd())); return left - sum(others.filter(x => k < x.p.n).map(x => x.p.need)); };
   let has = false; for (let k = 0; k < p.n && !has; k++) has = month(ymAdd(now, k)).inc > 0;
   if (!has) return { ...p, status: 'n', title: 'Falta cadastrar sua renda', cap: 0 };
   let tot = 0; for (let k = 0; k < p.n; k++) tot += spare(k);
@@ -247,12 +273,14 @@ function health(M) {
   const pc = v => m.inc ? v / m.inc * 100 : (v > 0 ? 999 : 0);
   const show = p => p >= 999 ? 'sem renda no mês' : Math.round(p) + '% da renda';
   const sp = pc(m.proj), cr = pc(m.credit);
-  items.push({ w: 3, st: low(sp, H.spendG, H.spendY), name: 'Gastos do mês', val: show(sp), tip: `Verde até ${H.spendG}%, amarelo até ${H.spendY}%` });
-  if (DB.accs.some(a => a.type === 'credit')) items.push({ w: 2, st: low(cr, H.credG, H.credY), name: 'Faturas do crédito', val: show(cr), tip: `Verde até ${H.credG}%, amarelo até ${H.credY}%` });
+  const useBal = M === nowYM() && !m.inc && DB.settings.balance;
+  if (useBal) { const end = balanceEnd(); items.push({ w: 3, st: end < 0 ? 'r' : end >= m.proj ? 'g' : 'y', name: 'Saldo cobre o mês', val: end < 0 ? 'não cobre' : 'cobre', tip: 'Sem renda neste mês, o app olha o seu saldo. Verde se ainda sobrar para mais um mês igual' }); }
+  else items.push({ w: 3, st: low(sp, H.spendG, H.spendY), name: 'Gastos do mês', val: show(sp), tip: `Verde até ${H.spendG}%, amarelo até ${H.spendY}%` });
+  if (!useBal && DB.accs.some(a => a.type === 'credit')) items.push({ w: 2, st: low(cr, H.credG, H.credY), name: 'Faturas do crédito', val: show(cr), tip: `Verde até ${H.credG}%, amarelo até ${H.credY}%` });
   const res = sum(DB.goals.filter(g => g.reserve).map(goalSaved)), cover = m.proj ? res / m.proj : 0;
   items.push({ w: 1, st: cover >= H.resG ? 'g' : cover >= H.resY ? 'y' : 'r', name: 'Reserva de emergência', val: res ? cover.toFixed(1).replace('.', ',') + ' meses de gastos' : 'ainda não começou', tip: `Verde com ${H.resG} meses, amarelo com ${H.resY}` });
   const need = sum(DB.goals.map(g => goalPlan(g).need));
-  if (need) items.push({ w: 1, st: need <= m.projLeft * 0.8 ? 'g' : need <= m.projLeft ? 'y' : 'r', name: 'Metas cabem na sobra', val: need <= m.projLeft ? 'cabem' : 'não cabem este mês', tip: 'Soma do que guardar por mês em todas as metas' });
+  if (need && !useBal) items.push({ w: 1, st: need <= m.projLeft * 0.8 ? 'g' : need <= m.projLeft ? 'y' : 'r', name: 'Metas cabem na sobra', val: need <= m.projLeft ? 'cabem' : 'não cabem este mês', tip: 'Soma do que guardar por mês em todas as metas' });
   const avg = sum(items.map(i => i.w * { g: 2, y: 1, r: 0 }[i.st])) / sum(items.map(i => i.w));
   let status = avg >= 1.4 ? 'g' : avg >= 0.7 ? 'y' : 'r';
   if (items[0].st === 'r') status = 'r'; else if (items[0].st === 'y' && status === 'g') status = 'y';
@@ -278,6 +306,7 @@ function claudeReport(hideNames) {
   const L = ['# ClauFin: minha situação financeira', '', `Exportado em ${todayISO()}. Avalie minha saúde financeira: diga o que está bem, o que preocupa e quais os próximos passos mais úteis, em ordem. Pergunte o que faltar.`, '',
     'Como ler: compra no crédito conta no mês em que a fatura vence. Meses futuros são previsão. Os totais somam todas as pessoas da casa.', '',
     `## Saúde do mês: ${W[h.status]}`, ...h.items.map(i => `- ${i.name}: ${i.val} (${W[i.st]}). ${i.tip}`), '',
+    ...(DB.settings.balance ? [`Saldo hoje: ${R(balanceNow())}. Previsão para o fim do mês: ${R(balanceEnd())}. O saldo não inclui o que está guardado nas metas.`, ''] : []),
     '## Mês a mês', '| Mês | Renda | Gastos | Crédito | Sobra | |', '|---|---|---|---|---|---|'];
   for (let k = -6; k <= 6; k++) { const M = ymAdd(now, k), m = month(M); if (m.inc || m.exp) L.push(`| ${M} | ${R(m.inc)} | ${R(m.proj)} | ${R(m.credit)} | ${R(m.projLeft)} | ${k > 0 ? 'previsão' : k === 0 ? 'mês atual' : ''} |`); }
   L.push('', `Gasto avulso estimado por mês nas previsões: ${R(varEstimate())}`, '', '## Rendas (mês atual)');
@@ -317,7 +346,7 @@ function demoData() {
   d.goals.push({ id: uid(), name: 'Viagem', target: 600000, initial: 80000, deadline: ymAdd(n, 8), rate: 0, reserve: false, moves: [] });
   return d;
 }
-if (typeof module !== 'undefined') module.exports = { blank, normalize, billMonth, parcel, expensesOf, incomesOf, month, goalPlan, goalCheck, health, claudeReport, demoData, cardUsed, ymAdd, nowYM, amtAt, set: d => { DB = d; memo = {}; } };
+if (typeof module !== 'undefined') module.exports = { blank, normalize, billMonth, parcel, expensesOf, incomesOf, month, goalPlan, goalCheck, health, claudeReport, demoData, cardUsed, balanceNow, balanceEnd, todayISO, dateIn, ymAdd, nowYM, amtAt, set: d => { DB = d; memo = {}; } };
 /* ClauFin – telas */
 
 const $ = s => document.querySelector(s);
@@ -384,9 +413,10 @@ function vHome() {
   const m = month(M), h = health(M), now = nowYM();
   const ratio = m.inc ? Math.max(-.2, Math.min(.6, m.projLeft / m.inc)) : 0;
   const lab = M > now ? 'Sobra prevista' : M === now ? 'Sobra do mês, até agora' : 'Sobra do mês';
+  const bal = M === now && DB.settings.balance ? balanceNow() : null, end = bal == null ? 0 : balanceEnd();
   let H = `<div class="sky st-${h.status}"><svg class="stars" viewBox="0 0 400 200" preserveAspectRatio="xMidYMin slice" fill="#fff" opacity=".7"><circle cx="40" cy="78" r="1.3"/><circle cx="92" cy="120" r=".9"/><circle cx="150" cy="66" r="1"/><circle cx="262" cy="72" r="1.2"/><circle cx="318" cy="128" r="1"/><circle cx="366" cy="84" r="1.4"/></svg>
   <div class="sun" style="bottom:${Math.round(-70 + (ratio + .2) * 190)}px"></div>${mnav()}
-  <div class="hero"><div class="lab">${lab}</div><div class="big num">${brl(M > now ? m.projLeft : m.left)}</div><button class="pill" data-a="health">${ic(h.status === 'r' ? 'rr' : h.status)}${h.label}</button></div>
+  <div class="hero">${bal == null ? `<div class="lab">${lab}</div><div class="big num">${brl(M > now ? m.projLeft : m.left)}</div>` : `<button class="balb" data-a="bal"><span class="lab">Você tem hoje</span><span class="big num">${brl(bal)}</span><span class="lab">Fecha o mês com <b class="num">${brl(end)}</b></span></button>`}<button class="pill" data-a="health">${ic(h.status === 'r' ? 'rr' : h.status)}${h.label}</button></div>
   <div class="io num"><div><span>Entra</span><b>${brl(m.inc)}</b></div><div><span>Sai</span><b>${brl(M > now ? m.proj : m.exp)}</b></div></div>
   <svg class="hill" viewBox="0 0 400 46" preserveAspectRatio="none"><path d="M0 46V34h50V28h70v-6h80v-7h80V8h70V0h50v46z"/></svg></div><div class="pg">`;
   if (DB.demo) H += `<div class="note"><b>Você está vendo um exemplo</b>Os números são inventados.<button class="btn p" data-a="clear">Limpar e começar o meu</button></div>`;
@@ -394,8 +424,9 @@ function vHome() {
   if (!storageOK) H += `<div class="note"><b class="cr">Os dados não estão sendo salvos</b>Este navegador bloqueou o armazenamento. Exporte um backup antes de fechar.</div>`;
   const cnt = DB.expenses.length + DB.incomes.length, old = !DB.lastBackup || (new Date(todayISO()) - new Date(DB.lastBackup)) / 864e5 > 30;
   if (!DB.demo && cnt >= 8 && old) H += `<div class="note"><b>Hora de um backup</b>${DB.lastBackup ? 'O último foi em ' + dBR(DB.lastBackup) + '.' : 'Você ainda não fez nenhum.'} Seus dados só existem neste aparelho.<button class="btn" data-a="backup">Fazer backup agora</button></div>`;
-  if (!cnt) H += `<div class="empty"><b>Comece pela sua renda</b>Depois cadastre os gastos fixos. Com isso o ClauFin já calcula suas metas.<button class="btn p" style="margin-top:16px" data-a="new" data-v="inc">Cadastrar renda</button></div>`;
-  else { if (M === now && m.extra) H += `<p class="mu sm" style="padding-top:14px">Contando seus gastos avulsos de costume, o mês deve fechar com <b class="num">${brl(m.projLeft)}</b>.</p>`; H += DB.settings.home.filter(c => c.on).map(c => ({ pessoas: cPessoas, faturas: cFaturas, categorias: cCats, metas: cMetas, historico: cHist }[c.id]())).join(''); }
+  if (M === now && !DB.settings.balance && !DB.demo) H += `<div class="note"><b>Quanto você tem hoje?</b>Informe seu saldo atual e o app passa a acompanhar a partir dele.<button class="btn p" data-a="bal">Informar saldo atual</button></div>`;
+  if (!cnt) H += `<div class="empty"><b>Agora, renda e gastos fixos</b>Sua renda só começa depois? Cadastre e escolha o mês em “Desde”.<button class="btn p" style="margin-top:16px" data-a="new" data-v="inc">Cadastrar renda</button></div>`;
+  else { if (M === now && m.extra && bal == null) H += `<p class="mu sm" style="padding-top:14px">Contando seus gastos avulsos de costume, o mês deve fechar com <b class="num">${brl(m.projLeft)}</b>.</p>`; H += DB.settings.home.filter(c => c.on).map(c => ({ pessoas: cPessoas, faturas: cFaturas, categorias: cCats, metas: cMetas, historico: cHist }[c.id]())).join(''); }
   return H + '</div>';
 }
 function cPessoas() {
@@ -443,6 +474,7 @@ function vSet() {
   const HL = { spendG: 'Gastos: verde até (% da renda)', spendY: 'Gastos: amarelo até (% da renda)', credG: 'Crédito: verde até (% da renda)', credY: 'Crédito: amarelo até (% da renda)', resG: 'Reserva: verde com (meses)', resY: 'Reserva: amarelo com (meses)' };
   return `<div class="top"><h1>Ajustes</h1></div><div class="pg">
   ${sec('Seus dados', '', `<p class="mu sm" style="margin-bottom:12px">Tudo fica só neste aparelho. Último backup: ${DB.lastBackup ? dBR(DB.lastBackup) + '/' + DB.lastBackup.slice(0, 4) : 'nenhum'}.</p><button class="btn p" data-a="claude">Enviar para o Claude avaliar</button><button class="btn" data-a="backup">Fazer backup</button><button class="btn" data-a="pick">Restaurar ou trazer de outro celular</button><p class="mu sm" style="margin-top:12px">Trocou de celular? Faça o backup no antigo, envie o arquivo (AirDrop, iCloud, e-mail) e restaure no novo. O arquivo não tem senha: guarde em lugar seguro.</p>`)}
+  ${sec('Saldo atual', '', `<button class="row" data-a="bal"><span class="m"><b>${s.balance ? 'Você tem hoje' : 'Ainda não informado'}</b><small>Toque para ${s.balance ? 'corrigir' : 'informar'}</small></span>${s.balance ? `<span class="num">${brl(balanceNow())}</span>` : ''}${ic('r', 'mu')}</button>`)}
   ${sec('Pessoas', 'persons', li('persons', DB.persons))}
   ${sec('Contas e cartões', 'accs', li('accs', DB.accs, a => a.type === 'credit' ? `Crédito · fecha dia ${a.close}, vence dia ${a.due}` : 'Sai na hora'))}
   ${sec('Categorias', 'cats', li('cats', DB.cats, c => c.limit ? 'Limite de ' + brl(c.limit) + ' por mês' : 'Sem limite'))}
@@ -468,6 +500,7 @@ const scopeF = d => d.old != null ? `<div class="f"><div class="l">Se mudar o va
 const billHint = d => { if (d.kind === 'fixed' || by(DB.accs, d.acc).type !== 'credit' || !d.date) return ''; const b = billMonth(d.date, by(DB.accs, d.acc)); return d.kind === 'inst' ? `A 1ª parcela entra na fatura de ${mName(b)}. ${d.n > 1 && d.amount ? d.n + 'x de ' + brl(parcel(d.amount, d.n, 1)) : ''}` : `Entra na fatura que vence em ${mName(b)}.`; };
 
 const SH = {
+  bal: d => sheet('Saldo atual', `<p class="mu">Some o que tem nas contas e em dinheiro. Deixe de fora o que já está guardado nas metas.</p>${money('amount', d.amount)}<button class="sw ${d.neg ? 'on' : ''}" role="switch" aria-checked="${!!d.neg}" data-a="tog" data-k="neg" style="margin-top:8px"><span>Estou no negativo</span><i></i></button><p class="mu sm" style="margin-top:8px">Daqui em diante o saldo muda sozinho: rendas e gastos fixos entram no dia marcado, e o cartão sai no vencimento da fatura. Se não bater com o banco, é só corrigir aqui.</p>`, `<button class="btn p" data-a="save">Salvar saldo</button>`),
   exp: d => sheet(d.id ? 'Editar gasto' : 'Novo gasto', `${d.id ? '' : segF('switch', [['exp', 'Gasto'], ['inc', 'Renda']], 'exp')}${money('amount', d.amount)}
     ${text('name', d.name, 'Descrição (opcional)', 'Ex.: mercado')}${chips('cat', DB.cats, d.cat, 'Categoria')}${chips('acc', DB.accs, d.acc, 'Pago com')}${DB.accs.some(a => a.type === 'credit') ? '' : '<button class="btn" style="margin-top:10px" data-a="ed" data-k="accs" data-cr="1">Cadastrar cartão de crédito</button>'}
     ${DB.persons.length > 1 ? chips('person', DB.persons, d.person, 'De quem é') : ''}
@@ -542,12 +575,13 @@ const clampDay = v => Math.min(31, Math.max(1, v || 1));
 
 function doSave() {
   const { t, d } = S, name = (d.name || '').trim();
+  if (t === 'bal') { DB.settings.balance = { amount: d.neg ? -d.amount : d.amount, date: todayISO(), ts: Date.now() }; S = null; commit(); return toast('Saldo salvo'); }
   if (t === 'exp' || t === 'inc') {
     if (!d.amount) return toast('Coloque o valor primeiro.');
     if (!d.date && (d.kind === 'once' || d.kind === 'inst')) return toast('Escolha a data.');
     const k = t === 'exp' ? 'expenses' : 'incomes', old = DB[k].find(x => x.id === d.id);
     if (d.end && d.start && d.end < d.start) return toast('O fim precisa ser depois do início.');
-    const o = { id: d.id || uid(), kind: d.kind, name, person: d.person, amount: d.amount, date: d.date || todayISO(), day: clampDay(d.day), ...saveSeries(d, old) };
+    const o = { id: d.id || uid(), kind: d.kind, name, person: d.person, amount: d.amount, date: d.date || todayISO(), day: clampDay(d.day), ...saveSeries(d, old), ts: old ? old.ts : Date.now() };
     if (t === 'exp') { Object.assign(o, { cat: d.cat, acc: d.acc, n: d.kind === 'inst' ? Math.min(420, Math.max(1, d.n || 1)) : 1 }); if (d.kind === 'fixed' && old) o.end = old.end; }
     else { o.itype = d.itype; o.name = name || by(DB.itypes, d.itype).name; o.recs = old ? old.recs : []; }
     put(k, o); S = null; commit();
@@ -555,14 +589,14 @@ function doSave() {
     toast(bm && bm !== M ? `Salvo. Aparece em ${mFull(bm)}.` : im && im !== M ? `Salvo. Aparece em ${mFull(im)}.` : 'Salvo');
   } else if (t === 'varinc') {
     if (!d.amount || !d.date) return toast('Coloque o valor e a data.');
-    DB.incomes.find(x => x.id === d.id).recs.push({ id: uid(), date: d.date, amount: d.amount }); d.amount = 0; commit(); toast('Recebimento registrado');
+    DB.incomes.find(x => x.id === d.id).recs.push({ id: uid(), date: d.date, amount: d.amount, ts: Date.now() }); d.amount = 0; commit(); toast('Recebimento registrado');
   } else if (t === 'goal') {
     if (!d.target) return toast('Coloque quanto quer juntar.'); if (!d.months) return toast('Coloque o prazo em meses.');
     const g = draftGoal(d); g.id = g.id || uid(); put('goals', g); S = null; commit(); toast('Meta salva');
   } else if (t === 'goalv') {
     if (!d.amount) return toast('Coloque o valor primeiro.');
     const g = DB.goals.find(x => x.id === d.id); if (d.mk === 'out' && d.amount > goalSaved(g)) return toast('Não dá para retirar mais do que tem na meta.');
-    g.moves.push({ id: uid(), date: todayISO(), amount: d.mk === 'out' ? -d.amount : d.amount, kind: d.mk === 'yield' ? 'yield' : 'move' }); d.amount = 0; commit(); toast('Registrado');
+    g.moves.push({ id: uid(), date: todayISO(), amount: d.mk === 'out' ? -d.amount : d.amount, kind: d.mk === 'yield' ? 'yield' : 'move', ts: Date.now() }); d.amount = 0; commit(); toast('Registrado');
   } else if (t === 'ed') {
     if (!name) return toast('Coloque um nome.');
     const { k, back, ...o } = d; o.name = name; o.id = o.id || uid(); if (k === 'accs') { o.close = clampDay(o.close); o.due = clampDay(o.due); }
@@ -606,7 +640,7 @@ const ACT = {
   demo: () => { DB = demoData(); commit(); scrollTo(0, 0); }, new: e => open(e.v, e.v === 'inc' ? newInc() : newExp()), newgoal: () => open('goal', { name: '', target: 0, initial: 0, months: 12, rateS: '', reserve: false }),
   goal: e => open('goalv', { id: e.v, mk: 'in', amount: 0 }), edgoal: e => { const g = DB.goals.find(x => x.id === e.v); open('goal', { ...g, months: goalPlan(g).n, rateS: g.rate ? String(g.rate).replace('.', ',') : '' }); },
   edexp: e => open('exp', edit(DB.expenses.find(x => x.id === e.v), e.m)), edinc: e => open('inc', edit(DB.incomes.find(x => x.id === e.v), e.m)), varinc: e => open('varinc', { id: e.v, amount: 0, date: newDate() }),
-  health: () => open('health'), claude: () => open('claude', { hide: false }), close, save: doSave, del: doDel, backup, pick: () => $('#file').click(),
+  bal: () => { const b = DB.settings.balance ? balanceNow() : 0; open('bal', { amount: Math.abs(b), neg: b < 0 }); }, health: () => open('health'), claude: () => open('claude', { hide: false }), close, save: doSave, del: doDel, backup, pick: () => $('#file').click(),
   ed: e => { const x = DB[e.k].find(z => z.id === e.v), n = DB[e.k].length, back = S && S.t === 'exp' ? S : null; open('ed', { k: e.k, back, ...(x || { name: '', ...{ persons: { color: COLORS[(n * 4) % 10] }, cats: { color: COLORS[n % 10], limit: 0 }, accs: { type: 'credit', close: 1, due: 10, limit: 0 }, itypes: {} }[e.k] }) }); },
   set: e => { if (e.k === 'switch') { const a = S.d.amount, n = S.d.name; S = null; open(e.v, { ...(e.v === 'inc' ? newInc() : newExp()), amount: a, name: n }); return; } S.d[e.k] = e.v; if (e.k === 'kind') { if (e.v === 'fixed' || e.v === 'variable') { S.d.start = S.d.start || M; } else S.d.date = S.d.date || newDate(); } rSheet(); },
   tog: e => { S.d[e.k] = !S.d[e.k]; rSheet(); }, color: e => { S.d.color = e.v; rSheet(); }, accent: e => { DB.settings.accent = e.v; commit(); }, theme: e => { DB.settings.theme = e.v; commit(); },
