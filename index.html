@@ -371,7 +371,7 @@ const ic = (n, c = '') => `<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="
 const stI = s => ic(s === 'r' ? 'rr' : s, 'c' + s);
 const COLORS = ['#D97757', '#E3A857', '#C9C15A', '#5FBFA5', '#6FA8DC', '#8C8FE8', '#B48EDE', '#E58FB1', '#C97B7B', '#9A948C'];
 
-let tab = 'home', M = nowYM(), seg = 'exp', fp = '', S = null, ASK = null, pendingRestore = null;
+let tab = 'home', M = nowYM(), seg = 'exp', gseg = 'goal', fp = '', S = null, ASK = null, pendingRestore = null;
 
 /* ---------- Guardar: duas cópias no aparelho (IndexedDB + localStorage) ---------- */
 let idb = null, storageOK = true;
@@ -438,7 +438,7 @@ function cDinheiro() {
   if (M !== nowYM()) return '';
   const b = balanceNow(), g = totalSaved(), nb = DB.goals.length;
   return `<section class="sec"><h2>Seu dinheiro</h2><button class="row" data-a="bal"><span class="m"><b>Disponível</b><small>${b == null ? 'Toque para informar' : 'Para gastar no dia a dia'}</small></span><span class="num">${b == null ? '—' : brl(b)}</span></button>
-  <button class="row" data-a="${nb ? 'tab' : 'newbox'}" data-v="goals"><span class="m"><b>Guardado</b><small>${nb ? 'Caixinhas e metas' : 'Toque para adicionar uma caixinha'}</small></span><span class="num">${brl(g)}</span></button>
+  <button class="row" data-a="${nb ? 'saved' : 'newbox'}"><span class="m"><b>Guardado</b><small>${nb ? 'Caixinhas e metas' : 'Toque para adicionar uma caixinha'}</small></span><span class="num">${brl(g)}</span></button>
   <div class="row tot"><span class="m"><b>Total</b></span><span class="num">${brl((b || 0) + g)}</span></div></section>`;
 }
 const isGoal = g => g.target > 0;
@@ -479,9 +479,10 @@ function vList() {
   return `<div class="top"><h1>Lançamentos</h1></div><div class="pg">${mnav()}<div class="seg"><button class="${seg === 'exp' ? 'on' : ''}" data-a="seg" data-v="exp">Gastos</button><button class="${seg === 'inc' ? 'on' : ''}" data-a="seg" data-v="inc">Rendas</button></div>${chips}${L.length ? `<p class="mu" style="padding-top:12px">Total <b class="num" style="color:var(--tx)">${brl(sum(L.map(x => x.amount)))}</b></p>` : ''}${H}</div>`;
 }
 function vGoals() {
-  const need = sum(DB.goals.map(g => goalPlan(g).need));
-  const G = DB.goals.filter(isGoal), B = DB.goals.filter(g => !isGoal(g));
-  return `<div class="top"><h1>Guardado</h1></div><div class="pg"><p class="mu">Somando caixinhas e metas</p><div class="num" style="font-size:34px;font-weight:700">${brl(totalSaved())}</div><section class="sec"><h2>Caixinhas<button data-a="newbox">Adicionar</button></h2>${B.map(boxRow).join('') || '<p class="mu">Dinheiro já separado, como as caixinhas do banco.</p>'}</section><h2 style="font-size:19px;padding-top:20px">Metas</h2>${G.length ? `<p class="mu">Guardar por mês, somando tudo: <b class="num" style="color:var(--tx)">${brl(need)}</b></p><section class="sec">${G.map(goalRow).join('')}</section>` : `<div class="empty"><b>O que você quer juntar?</b>Coloque o valor e o prazo. O app calcula quanto guardar por mês e avisa se cabe no seu bolso.</div>`}<button class="btn p" data-a="newgoal">Nova meta</button></div>`;
+  const G = DB.goals.filter(isGoal), B = DB.goals.filter(g => !isGoal(g)), need = sum(G.map(g => goalPlan(g).need));
+  const goals = G.length ? `<p class="mu" style="padding-top:8px">Guardar por mês, somando tudo: <b class="num" style="color:var(--tx)">${brl(need)}</b></p><section class="sec">${G.map(goalRow).join('')}</section>` : `<div class="empty"><b>O que você quer juntar?</b>Coloque o valor e o prazo. O app calcula quanto guardar por mês e avisa se cabe no seu bolso.</div>`;
+  const boxes = B.length ? `<p class="mu" style="padding-top:8px">Total nas caixinhas: <b class="num" style="color:var(--tx)">${brl(sum(B.map(goalSaved)))}</b></p><section class="sec">${B.map(boxRow).join('')}</section>` : `<div class="empty"><b>Dinheiro já separado</b>Cadastre aqui as caixinhas do banco. Elas não têm prazo nem valor para alcançar.</div>`;
+  return `<div class="top"><h1>${gseg === 'box' ? 'Caixinhas' : 'Metas'}</h1></div><div class="pg"><div class="seg"><button class="${gseg === 'goal' ? 'on' : ''}" data-a="gseg" data-v="goal">Metas</button><button class="${gseg === 'box' ? 'on' : ''}" data-a="gseg" data-v="box">Caixinhas</button></div>${gseg === 'box' ? boxes + '<button class="btn p" data-a="newbox">Nova caixinha</button>' : goals + '<button class="btn p" data-a="newgoal">Nova meta</button>'}</div>`;
 }
 function vSet() {
   const s = DB.settings, li = (k, arr, sub) => `${arr.map(x => `<button class="row" data-a="ed" data-k="${k}" data-v="${esc(x.id)}">${x.color ? `<i class="dot" style="background:${x.color}"></i>` : ''}<span class="m"><b>${esc(x.name)}</b>${sub ? `<small class="num">${sub(x)}</small>` : ''}</span>${ic('r', 'mu')}</button>`).join('')}`;
@@ -553,7 +554,7 @@ function render() {
   else {
     $('#app').innerHTML = { home: vHome, list: vList, goals: vGoals, set: vSet }[tab]();
     const b = (t, i, l) => `<button class="${tab === t ? 'on' : ''}" ${tab === t ? 'aria-current="page"' : ''} data-a="tab" data-v="${t}">${ic(i)}${l}</button>`;
-    $('#nav').innerHTML = `<nav><div>${b('home', 'home', 'Início')}${b('list', 'list', 'Lançamentos')}<button class="add" data-a="new" data-v="${tab === 'list' ? seg : 'exp'}" aria-label="Registrar gasto ou renda"><i>${ic('plus')}</i></button>${b('goals', 'flag', 'Guardado')}${b('set', 'set', 'Ajustes')}</div></nav>`;
+    $('#nav').innerHTML = `<nav><div>${b('home', 'home', 'Início')}${b('list', 'list', 'Lançamentos')}<button class="add" data-a="new" data-v="${tab === 'list' ? seg : 'exp'}" aria-label="Registrar gasto ou renda"><i>${ic('plus')}</i></button>${b('goals', 'flag', 'Metas')}${b('set', 'set', 'Ajustes')}</div></nav>`;
   }
   rSheet();
 }
@@ -608,10 +609,10 @@ function doSave() {
     DB.incomes.find(x => x.id === d.id).recs.push({ id: uid(), date: d.date, amount: d.amount, ts: Date.now() }); d.amount = 0; commit(); toast('Recebimento registrado');
   } else if (t === 'goal') {
     if (!d.target) return toast('Coloque quanto quer juntar.'); if (!d.months) return toast('Coloque o prazo em meses.');
-    const g = draftGoal(d); g.id = g.id || uid(); put('goals', g); S = null; commit(); toast('Meta salva');
+    const g = draftGoal(d); g.id = g.id || uid(); put('goals', g); S = null; if (tab === 'goals') gseg = 'goal'; commit(); toast('Meta salva');
   } else if (t === 'box') {
     if (!name) return toast('Coloque um nome.');
-    const old = DB.goals.find(x => x.id === d.id); put('goals', { id: d.id || uid(), name, target: 0, initial: d.initial || 0, deadline: old ? old.deadline : ymAdd(nowYM(), 12), rate: 0, reserve: !!d.reserve, moves: old ? old.moves : [] }); S = null; commit(); toast('Caixinha salva');
+    const old = DB.goals.find(x => x.id === d.id); put('goals', { id: d.id || uid(), name, target: 0, initial: d.initial || 0, deadline: old ? old.deadline : ymAdd(nowYM(), 12), rate: 0, reserve: !!d.reserve, moves: old ? old.moves : [] }); S = null; if (tab === 'goals') gseg = 'box'; commit(); toast('Caixinha salva');
   } else if (t === 'goalv') {
     if (d.mk === 'fix') { const g = DB.goals.find(x => x.id === d.id), df = d.amount - goalSaved(g); if (df) g.moves.push({ id: uid(), date: todayISO(), amount: df, kind: 'yield', ts: Date.now() }); d.amount = 0; d.mk = 'in'; commit(); return toast('Valor corrigido'); }
     if (!d.amount) return toast('Coloque o valor primeiro.');
@@ -660,6 +661,7 @@ const ACT = {
   start: () => { const a = $('#w1').value.trim(), b = $('#w2').value.trim(); DB = blank(); DB.started = true; if (a) DB.persons[0].name = a; if (b) DB.persons.push({ id: uid(), name: b, color: '#6FA8DC' }); tab = 'home'; commit(); scrollTo(0, 0); },
   demo: () => { DB = demoData(); commit(); scrollTo(0, 0); }, new: e => open(e.v, e.v === 'inc' ? newInc() : newExp()), newgoal: () => open('goal', { name: '', target: 0, initial: 0, months: 12, rateS: '', reserve: false }),
   goal: e => open('goalv', { id: e.v, mk: 'in', amount: 0 }), edgoal: e => { const g = DB.goals.find(x => x.id === e.v); if (!isGoal(g)) return open('box', { ...g }); open('goal', { ...g, months: goalPlan(g).n, rateS: g.rate ? String(g.rate).replace('.', ',') : '' }); },
+  gseg: e => { gseg = e.v; render(); }, saved: () => { gseg = DB.goals.some(g => !isGoal(g)) ? 'box' : 'goal'; tab = 'goals'; scrollTo(0, 0); render(); },
   newbox: () => open('box', { name: '', initial: 0, reserve: false }), togoal: e => { const g = DB.goals.find(x => x.id === e.v); open('goal', { ...g, months: 12, rateS: '' }); },
   edexp: e => open('exp', edit(DB.expenses.find(x => x.id === e.v), e.m)), edinc: e => open('inc', edit(DB.incomes.find(x => x.id === e.v), e.m)), varinc: e => open('varinc', { id: e.v, amount: 0, date: newDate() }),
   bal: () => { const b = DB.settings.balance ? balanceNow() : 0; open('bal', { amount: Math.abs(b), neg: b < 0 }); }, health: () => open('health'), claude: () => open('claude', { hide: false }), close, save: doSave, del: doDel, backup, pick: () => $('#file').click(),
