@@ -52,6 +52,7 @@ nav{position:fixed;z-index:5;left:0;right:0;bottom:0;background:color-mix(in srg
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .row small.num,.row small .num{font-weight:400}.row>.num{min-width:104px;text-align:right}.row .sw{flex:1;width:auto}.sec+.btn{margin-top:18px}
 .balb{display:block;width:100%;text-align:center}.balb span{display:block}.balb .lab+.big{margin:2px 0 4px}
+.row.tot b,.row.tot .num{font-weight:700;font-size:18px}.row.tot .num{color:var(--ac)}
 </style></head>
 <body><div id="app"></div><div id="nav"></div><div id="sheet"></div><div id="ask"></div><div id="toast" role="status" hidden></div><input type="file" id="file" accept=".json,application/json" hidden>
 <script>/* ClauFin – regras e cálculos (sem tela). Todo dinheiro é guardado em centavos inteiros. */
@@ -67,7 +68,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const sum = a => a.reduce((s, x) => s + x, 0);
 
 const DEFAULT_CATS = [['Moradia', '#D97757'], ['Mercado', '#E3A857'], ['Transporte', '#6FA8DC'], ['Saúde', '#5FBFA5'], ['Lazer', '#B48EDE'], ['Assinaturas', '#E58FB1'], ['Outros', '#9A948C']];
-const HOME_CARDS = { pessoas: 'Por pessoa', faturas: 'Faturas dos cartões', categorias: 'Gastos por categoria', metas: 'Metas', historico: 'Últimos 6 meses' };
+const HOME_CARDS = { dinheiro: 'Seu dinheiro', pessoas: 'Por pessoa', faturas: 'Faturas dos cartões', categorias: 'Gastos por categoria', metas: 'Metas', historico: 'Últimos 6 meses' };
 const DEFAULT_HEALTH = { spendG: 80, spendY: 100, credG: 30, credY: 50, resG: 6, resY: 1 };
 
 function blank() {
@@ -111,7 +112,8 @@ function normalize(raw) {
   o.settings.balance = s.balance && typeof s.balance === 'object' ? { amount: N(s.balance.amount), date: D(s.balance.date), ts: N(s.balance.ts) } : null;
   for (const k in DEFAULT_HEALTH) o.settings.health[k] = I(s.health && s.health[k], 0, 1000, DEFAULT_HEALTH[k]);
   const seen = A(s.home).filter((h, i, a) => HOME_CARDS[h.id] && a.findIndex(z => z.id === h.id) === i).map(h => ({ id: h.id, on: !!h.on }));
-  o.settings.home = seen.concat(b.settings.home.filter(h => !seen.some(z => z.id === h.id)));
+  const miss = b.settings.home.filter(h => !seen.some(z => z.id === h.id));
+  o.settings.home = [...miss.filter(h => h.id === 'dinheiro'), ...seen, ...miss.filter(h => h.id !== 'dinheiro')];
   o.persons = list(raw.persons, b.persons, x => ({ name: S(x.name, 'Pessoa'), color: C(x.color) }));
   o.cats = list(raw.cats, b.cats, x => ({ name: S(x.name, 'Categoria'), color: C(x.color), limit: P(x.limit) }));
   o.itypes = list(raw.itypes, b.itypes, x => ({ name: S(x.name, 'Renda') }));
@@ -237,7 +239,9 @@ function balanceEnd() {
   return balanceNow() + cash(todayISO(), dateIn(now, 31), 0) + wait - month(now).extra;
 }
 
-/* ---------- Metas ---------- */
+/* ---------- Metas ----------
+   Caixinha é uma meta sem valor-alvo (target 0): mesmo dinheiro, nunca contado duas vezes. */
+const totalSaved = () => sum(DB.goals.map(goalSaved));
 const goalSaved = g => g.initial + sum(g.moves.map(m => m.amount));
 function goalPlan(g) {
   const now = nowYM(), saved = goalSaved(g);
@@ -251,6 +255,7 @@ function goalPlan(g) {
 }
 function goalCheck(g) {
   const p = goalPlan(g), now = nowYM();
+  if (!g.target) return { ...p, status: 'n', title: 'Caixinha' };
   if (p.done) return { ...p, status: 'g', title: 'Meta alcançada' };
   const others = DB.goals.filter(o => o.id !== g.id).map(o => ({ o, p: goalPlan(o) })).filter(x => !x.p.done);
   const spare = k => { const M = ymAdd(now, k); let left = month(M).projLeft; if (k === 0 && left < 0 && DB.settings.balance) left = Math.max(left, Math.min(0, balanceEnd())); return left - sum(others.filter(x => k < x.p.n).map(x => x.p.need)); };
@@ -316,7 +321,7 @@ function claudeReport(hideNames) {
     L.push('', `## Gastos de ${M}`);
     for (const c of DB.cats) { const l = ex.filter(e => e.cat === c.id); if (!l.length) continue; L.push(`- **${c.name}**: ${R(sum(l.map(e => e.amount)))}${c.limit ? ' (limite ' + R(c.limit) + ')' : ''}`); for (const e of l) L.push(`  - ${e.date} ${e.name}: ${R(e.amount)}, ${{ fixed: 'fixo', once: 'avulso', inst: 'parcela ' + e.k + '/' + e.n }[e.kind]}, ${by(DB.accs, e.acc).name}, ${pn(e.person)}`); }
   }
-  if (DB.goals.length) { L.push('', '## Metas'); for (const g of DB.goals) { const c = goalCheck(g); L.push(`- ${g.name}${g.reserve ? ' (reserva de emergência)' : ''}: ${R(c.saved)} de ${R(g.target)} até ${g.deadline}. Guardar ${R(c.need)}/mês. ${c.title}.${g.rate ? ' Rendimento informado: ' + g.rate + '% ao mês.' : ''}`); } }
+  if (DB.goals.length) { L.push('', `## Guardado: ${R(totalSaved())}`); for (const g of DB.goals.filter(x => !x.target)) L.push(`- Caixinha ${g.name}${g.reserve ? ' (reserva de emergência)' : ''}: ${R(goalSaved(g))}`); for (const g of DB.goals.filter(x => x.target)) { const c = goalCheck(g); L.push(`- ${g.name}${g.reserve ? ' (reserva de emergência)' : ''}: ${R(c.saved)} de ${R(g.target)} até ${g.deadline}. Guardar ${R(c.need)}/mês. ${c.title}.${g.rate ? ' Rendimento informado: ' + g.rate + '% ao mês.' : ''}`); } }
   return L.join('\n');
 }
 
@@ -346,7 +351,7 @@ function demoData() {
   d.goals.push({ id: uid(), name: 'Viagem', target: 600000, initial: 80000, deadline: ymAdd(n, 8), rate: 0, reserve: false, moves: [] });
   return d;
 }
-if (typeof module !== 'undefined') module.exports = { blank, normalize, billMonth, parcel, expensesOf, incomesOf, month, goalPlan, goalCheck, health, claudeReport, demoData, cardUsed, balanceNow, balanceEnd, todayISO, dateIn, ymAdd, nowYM, amtAt, set: d => { DB = d; memo = {}; } };
+if (typeof module !== 'undefined') module.exports = { blank, normalize, billMonth, parcel, expensesOf, incomesOf, month, goalPlan, goalCheck, health, claudeReport, demoData, cardUsed, balanceNow, balanceEnd, totalSaved, todayISO, dateIn, ymAdd, nowYM, amtAt, set: d => { DB = d; memo = {}; } };
 /* ClauFin – telas */
 
 const $ = s => document.querySelector(s);
@@ -426,9 +431,18 @@ function vHome() {
   if (!DB.demo && cnt >= 8 && old) H += `<div class="note"><b>Hora de um backup</b>${DB.lastBackup ? 'O último foi em ' + dBR(DB.lastBackup) + '.' : 'Você ainda não fez nenhum.'} Seus dados só existem neste aparelho.<button class="btn" data-a="backup">Fazer backup agora</button></div>`;
   if (M === now && !DB.settings.balance && !DB.demo) H += `<div class="note"><b>Quanto você tem hoje?</b>Informe seu saldo atual e o app passa a acompanhar a partir dele.<button class="btn p" data-a="bal">Informar saldo atual</button></div>`;
   if (!cnt) H += `<div class="empty"><b>Agora, renda e gastos fixos</b>Sua renda só começa depois? Cadastre e escolha o mês em “Desde”.<button class="btn p" style="margin-top:16px" data-a="new" data-v="inc">Cadastrar renda</button></div>`;
-  else { if (M === now && m.extra && bal == null) H += `<p class="mu sm" style="padding-top:14px">Contando seus gastos avulsos de costume, o mês deve fechar com <b class="num">${brl(m.projLeft)}</b>.</p>`; H += DB.settings.home.filter(c => c.on).map(c => ({ pessoas: cPessoas, faturas: cFaturas, categorias: cCats, metas: cMetas, historico: cHist }[c.id]())).join(''); }
+  else { if (M === now && m.extra && bal == null) H += `<p class="mu sm" style="padding-top:14px">Contando seus gastos avulsos de costume, o mês deve fechar com <b class="num">${brl(m.projLeft)}</b>.</p>`; H += DB.settings.home.filter(c => c.on).map(c => ({ dinheiro: cDinheiro, pessoas: cPessoas, faturas: cFaturas, categorias: cCats, metas: cMetas, historico: cHist }[c.id]())).join(''); }
   return H + '</div>';
 }
+function cDinheiro() {
+  if (M !== nowYM()) return '';
+  const b = balanceNow(), g = totalSaved(), nb = DB.goals.length;
+  return `<section class="sec"><h2>Seu dinheiro</h2><button class="row" data-a="bal"><span class="m"><b>Disponível</b><small>${b == null ? 'Toque para informar' : 'Para gastar no dia a dia'}</small></span><span class="num">${b == null ? '—' : brl(b)}</span></button>
+  <button class="row" data-a="${nb ? 'tab' : 'newbox'}" data-v="goals"><span class="m"><b>Guardado</b><small>${nb ? 'Caixinhas e metas' : 'Toque para adicionar uma caixinha'}</small></span><span class="num">${brl(g)}</span></button>
+  <div class="row tot"><span class="m"><b>Total</b></span><span class="num">${brl((b || 0) + g)}</span></div></section>`;
+}
+const isGoal = g => g.target > 0;
+const boxRow = g => `<button class="row" data-a="goal" data-v="${esc(g.id)}"><span class="m"><b>${esc(g.name)}</b>${g.reserve ? '<small>Reserva de emergência</small>' : ''}</span><span class="num">${brl(goalSaved(g))}</span></button>`;
 function cPessoas() {
   if (DB.persons.length < 2) return '';
   const I = incomesOf(M), E = expensesOf(M);
@@ -444,7 +458,7 @@ function cCats() {
   return `<section class="sec"><h2>Gastos por categoria</h2>${l.map(({ c, t }) => { const p = c.limit ? t / c.limit : t / mx; return `<div class="row"><span class="m"><b>${esc(c.name)}</b><div class="bar"><i style="width:${Math.min(100, p * 100)}%;background:${c.color}"></i></div>${c.limit ? `<small class="num ${t > c.limit ? 'cr' : ''}">${t > c.limit ? 'Passou ' + brl(t - c.limit) + ' do limite' : 'Restam ' + brl(c.limit - t) + ' do limite'}</small>` : ''}</span><span class="num">${brl(t)}</span></div>`; }).join('')}</section>`;
 }
 const goalRow = g => { const c = goalCheck(g); return `<button class="row" data-a="goal" data-v="${esc(g.id)}">${stI(c.status)}<span class="m"><b>${esc(g.name)}</b><small class="num">${brl(c.saved)} de ${brl(g.target)}</small><div class="bar"><i style="width:${c.pct * 100}%"></i></div></span><span class="e"><span class="num">${c.done ? '100%' : brl(c.need)}</span><small>${c.done ? 'pronto' : 'por mês'}</small></span></button>`; };
-const cMetas = () => DB.goals.length ? `<section class="sec"><h2>Metas</h2>${DB.goals.map(goalRow).join('')}</section>` : `<section class="sec"><h2>Metas</h2><p class="mu">Diga quanto quer juntar e em quantos meses. O app responde se dá.</p><button class="btn" style="margin-top:12px" data-a="newgoal">Criar meta</button></section>`;
+const cMetas = () => DB.goals.some(isGoal) ? `<section class="sec"><h2>Metas</h2>${DB.goals.filter(isGoal).map(goalRow).join('')}</section>` : `<section class="sec"><h2>Metas</h2><p class="mu">Diga quanto quer juntar e em quantos meses. O app responde se dá.</p><button class="btn" style="margin-top:12px" data-a="newgoal">Criar meta</button></section>`;
 function cHist() {
   const L = [-5, -4, -3, -2, -1, 0].map(k => ({ ym: ymAdd(M, k), m: month(ymAdd(M, k)) })), mx = Math.max(1, ...L.flatMap(x => [x.m.inc, x.m.exp]));
   return `<section class="sec"><h2>Últimos 6 meses</h2><div class="hist">${L.map(x => `<div role="img" aria-label="${mName(x.ym)}: entrou ${brl(x.m.inc)}, saiu ${brl(x.m.exp)}"><div class="b"><i style="height:${x.m.inc / mx * 100}%;background:var(--mu)"></i><i style="height:${x.m.exp / mx * 100}%;background:var(--ac)"></i></div><span>${mName(x.ym).slice(0, 3)}</span></div>`).join('')}</div><div class="leg"><span><i style="background:var(--mu)"></i>Entrou</span><span><i style="background:var(--ac)"></i>Saiu</span></div></section>`;
@@ -466,7 +480,8 @@ function vList() {
 }
 function vGoals() {
   const need = sum(DB.goals.map(g => goalPlan(g).need));
-  return `<div class="top"><h1>Metas</h1></div><div class="pg">${DB.goals.length ? `<p class="mu">Guardar por mês, somando tudo: <b class="num" style="color:var(--tx)">${brl(need)}</b></p><section class="sec">${DB.goals.map(goalRow).join('')}</section>` : `<div class="empty"><b>O que você quer juntar?</b>Coloque o valor e o prazo. O app calcula quanto guardar por mês e avisa se cabe no seu bolso.</div>`}<button class="btn p" data-a="newgoal">Nova meta</button></div>`;
+  const G = DB.goals.filter(isGoal), B = DB.goals.filter(g => !isGoal(g));
+  return `<div class="top"><h1>Guardado</h1></div><div class="pg"><p class="mu">Somando caixinhas e metas</p><div class="num" style="font-size:34px;font-weight:700">${brl(totalSaved())}</div><section class="sec"><h2>Caixinhas<button data-a="newbox">Adicionar</button></h2>${B.map(boxRow).join('') || '<p class="mu">Dinheiro já separado, como as caixinhas do banco.</p>'}</section><h2 style="font-size:19px;padding-top:20px">Metas</h2>${G.length ? `<p class="mu">Guardar por mês, somando tudo: <b class="num" style="color:var(--tx)">${brl(need)}</b></p><section class="sec">${G.map(goalRow).join('')}</section>` : `<div class="empty"><b>O que você quer juntar?</b>Coloque o valor e o prazo. O app calcula quanto guardar por mês e avisa se cabe no seu bolso.</div>`}<button class="btn p" data-a="newgoal">Nova meta</button></div>`;
 }
 function vSet() {
   const s = DB.settings, li = (k, arr, sub) => `${arr.map(x => `<button class="row" data-a="ed" data-k="${k}" data-v="${esc(x.id)}">${x.color ? `<i class="dot" style="background:${x.color}"></i>` : ''}<span class="m"><b>${esc(x.name)}</b>${sub ? `<small class="num">${sub(x)}</small>` : ''}</span>${ic('r', 'mu')}</button>`).join('')}`;
@@ -500,7 +515,7 @@ const scopeF = d => d.old != null ? `<div class="f"><div class="l">Se mudar o va
 const billHint = d => { if (d.kind === 'fixed' || by(DB.accs, d.acc).type !== 'credit' || !d.date) return ''; const b = billMonth(d.date, by(DB.accs, d.acc)); return d.kind === 'inst' ? `A 1ª parcela entra na fatura de ${mName(b)}. ${d.n > 1 && d.amount ? d.n + 'x de ' + brl(parcel(d.amount, d.n, 1)) : ''}` : `Entra na fatura que vence em ${mName(b)}.`; };
 
 const SH = {
-  bal: d => sheet('Saldo atual', `<p class="mu">Some o que tem nas contas e em dinheiro. Deixe de fora o que já está guardado nas metas.</p>${money('amount', d.amount)}<button class="sw ${d.neg ? 'on' : ''}" role="switch" aria-checked="${!!d.neg}" data-a="tog" data-k="neg" style="margin-top:8px"><span>Estou no negativo</span><i></i></button><p class="mu sm" style="margin-top:8px">Daqui em diante o saldo muda sozinho: rendas e gastos fixos entram no dia marcado, e o cartão sai no vencimento da fatura. Se não bater com o banco, é só corrigir aqui.</p>`, `<button class="btn p" data-a="save">Salvar saldo</button>`),
+  bal: d => sheet('Saldo atual', `<p class="mu">Some o que tem nas contas e em dinheiro. Deixe de fora o que está em caixinhas e metas.</p>${money('amount', d.amount)}<button class="sw ${d.neg ? 'on' : ''}" role="switch" aria-checked="${!!d.neg}" data-a="tog" data-k="neg" style="margin-top:8px"><span>Estou no negativo</span><i></i></button><p class="mu sm" style="margin-top:8px">Daqui em diante o saldo muda sozinho: rendas e gastos fixos entram no dia marcado, e o cartão sai no vencimento da fatura. Se não bater com o banco, é só corrigir aqui.</p>`, `<button class="btn p" data-a="save">Salvar saldo</button>`),
   exp: d => sheet(d.id ? 'Editar gasto' : 'Novo gasto', `${d.id ? '' : segF('switch', [['exp', 'Gasto'], ['inc', 'Renda']], 'exp')}${money('amount', d.amount)}
     ${text('name', d.name, 'Descrição (opcional)', 'Ex.: mercado')}${chips('cat', DB.cats, d.cat, 'Categoria')}${chips('acc', DB.accs, d.acc, 'Pago com')}${DB.accs.some(a => a.type === 'credit') ? '' : '<button class="btn" style="margin-top:10px" data-a="ed" data-k="accs" data-cr="1">Cadastrar cartão de crédito</button>'}
     ${DB.persons.length > 1 ? chips('person', DB.persons, d.person, 'De quem é') : ''}
@@ -514,9 +529,10 @@ const SH = {
   varinc: d => { const i = DB.incomes.find(x => x.id === d.id), r = i.recs.filter(z => z.date.slice(0, 7) === M).sort((a, b) => a.date < b.date ? 1 : -1); return sheet(i.name, `<p class="mu">Registre cada valor que cair em ${mName(M)}.</p>${money('amount', d.amount)}${dateF('date', d.date, 'Data')}<button class="btn p" style="margin-top:14px" data-a="save">Registrar recebimento</button><section class="sec">${r.map(z => `<div class="row"><span class="m">${dBR(z.date)}</span><span class="num">${brl(z.amount)}</span><button style="width:44px;height:44px;display:grid;place-items:center" data-a="delrec" data-v="${esc(z.id)}" aria-label="Apagar recebimento">${ic('x', 'mu')}</button></div>`).join('') || '<p class="mu">Nada recebido ainda neste mês.</p>'}</section>`, `<button class="btn" data-a="edinc" data-v="${esc(i.id)}" data-m="${M}">Editar esta renda</button>`); },
   goal: d => sheet(d.id ? 'Editar meta' : 'Nova meta', `${text('name', d.name, 'Para quê?', 'Ex.: viagem')}<div class="f"><div class="l">Quanto quer juntar</div>${money('target', d.target)}</div><div class="two">${moneyS('initial', d.initial, d.id ? 'Valor inicial' : 'Já tenho')}${numF('months', d.months, 'Em quantos meses')}</div>
     <div class="f"><label for="i-rate">Rendimento ao mês, em % (opcional)</label><input class="in" id="i-rate" data-f="rateS" inputmode="decimal" placeholder="0" value="${esc(d.rateS)}"></div><button class="sw ${d.reserve ? 'on' : ''}" role="switch" aria-checked="${!!d.reserve}" data-a="tog" data-k="reserve" style="margin-top:8px"><span>É minha reserva de emergência</span><i></i></button><div id="verd">${verdict(draftGoal(d))}</div>`, `<button class="btn p" data-a="save">Salvar meta</button>${d.id ? '<button class="btn d" data-a="del">Apagar</button>' : ''}`),
-  goalv: d => { const g = DB.goals.find(x => x.id === d.id), p = goalPlan(g); return sheet(g.name, `<div class="big num" style="font-size:34px;font-weight:700">${brl(p.saved)}</div><p class="mu num">de ${brl(g.target)} até ${mFull(g.deadline)}</p><div class="bar"><i style="width:${p.pct * 100}%"></i></div>${verdict(g)}
-    <div class="f"><div class="l">Movimentar</div>${segF('mk', [['in', 'Guardei'], ['out', 'Retirei'], ['yield', 'Rendeu']], d.mk)}</div>${money('amount', d.amount)}<button class="btn p" style="margin-top:14px" data-a="save">Registrar</button>
-    <section class="sec">${[...g.moves].sort((a, b) => a.date < b.date ? 1 : -1).slice(0, 40).map(z => `<div class="row"><span class="m">${dBR(z.date)}<small>${z.kind === 'yield' ? 'Rendimento' : z.amount < 0 ? 'Retirada' : 'Guardado'}</small></span><span class="num">${brl(z.amount)}</span><button style="width:44px;height:44px;display:grid;place-items:center" data-a="delmove" data-v="${esc(z.id)}" aria-label="Apagar movimento">${ic('x', 'mu')}</button></div>`).join('')}</section>`, `<button class="btn" data-a="edgoal" data-v="${esc(g.id)}">Editar meta</button>`); },
+  box: d => sheet(d.id ? 'Editar caixinha' : 'Nova caixinha', `${text('name', d.name, 'Nome', 'Ex.: caixinha do Nubank')}${d.moves && d.moves.length ? '<p class="mu sm" style="margin-top:12px">Para mudar o valor, abra a caixinha e use “Corrigir”.</p>' : `<div class="f"><div class="l">Quanto tem nela hoje</div>${money('initial', d.initial)}</div>`}<button class="sw ${d.reserve ? 'on' : ''}" role="switch" aria-checked="${!!d.reserve}" data-a="tog" data-k="reserve" style="margin-top:8px"><span>É minha reserva de emergência</span><i></i></button>${d.id ? '' : '<p class="mu sm">Esse valor não sai do seu disponível. É dinheiro que já estava separado.</p>'}`, `<button class="btn p" data-a="save">Salvar caixinha</button>${d.id ? '<button class="btn d" data-a="del">Apagar</button>' : ''}`),
+  goalv: d => { const g = DB.goals.find(x => x.id === d.id), p = goalPlan(g); return sheet(g.name, `<div class="big num" style="font-size:34px;font-weight:700">${brl(p.saved)}</div>${isGoal(g) ? `<p class="mu num">de ${brl(g.target)} até ${mFull(g.deadline)}</p><div class="bar"><i style="width:${p.pct * 100}%"></i></div>${verdict(g)}` : '<p class="mu">guardado nesta caixinha</p>'}
+    <div class="f"><div class="l">Movimentar</div>${segF('mk', [['in', 'Guardei'], ['out', 'Retirei'], ['fix', 'Corrigir']], d.mk)}</div>${money('amount', d.amount)}<p class="mu sm" style="margin-top:8px">${{ in: 'Sai do seu disponível e entra aqui.', out: 'Sai daqui e volta para o disponível.', fix: 'Rendeu ou não bate com o banco? Digite o total que aparece lá.' }[d.mk]}</p><button class="btn p" style="margin-top:14px" data-a="save">Registrar</button>
+    <section class="sec">${[...g.moves].sort((a, b) => a.date < b.date ? 1 : -1).slice(0, 40).map(z => `<div class="row"><span class="m">${dBR(z.date)}<small>${z.kind === 'yield' ? 'Rendimento ou correção' : z.amount < 0 ? 'Retirada' : 'Guardado'}</small></span><span class="num">${brl(z.amount)}</span><button style="width:44px;height:44px;display:grid;place-items:center" data-a="delmove" data-v="${esc(z.id)}" aria-label="Apagar movimento">${ic('x', 'mu')}</button></div>`).join('')}</section>`, `<button class="btn" data-a="edgoal" data-v="${esc(g.id)}">${isGoal(g) ? 'Editar meta' : 'Editar caixinha'}</button>${isGoal(g) ? '' : `<button class="btn" data-a="togoal" data-v="${esc(g.id)}">Transformar em meta</button>`}`); },
   health: () => { const h = health(M); return sheet('Saúde de ' + mName(M), `<div class="ver"><div class="h">${stI(h.status)}${h.label}</div><p>${{ g: 'Suas contas estão equilibradas.', y: 'Dá para fechar o mês, mas algum ponto pede cuidado.', r: 'O mês está gastando demais para a renda, ou há vários pontos fracos juntos.', n: 'Cadastre renda e gastos para ver.' }[h.status]}</p></div>${h.items.map(i => `<div class="row">${stI(i.st)}<span class="m"><b>${i.name}</b><small>${i.tip}</small></span><span class="sm" style="text-align:right;max-width:38%">${i.val}</span></div>`).join('')}<p class="mu sm" style="margin-top:12px">Gastos do mês têm o maior peso. Você muda esses limites em Ajustes, em Regras do semáforo.</p>`); },
   ed: d => { const T = { persons: 'pessoa', accs: 'conta ou cartão', cats: 'categoria', itypes: 'tipo de renda' }[d.k]; return sheet((d.id ? 'Editar ' : 'Adicionar ') + T, `${text('name', d.name, 'Nome')}${'color' in d ? `<div class="f"><div class="l">Cor</div>${cols(d.color, 'color')}</div>` : ''}${d.k === 'cats' ? moneyS('limit', d.limit, 'Limite por mês (opcional)') : ''}${d.k === 'accs' ? `<div class="f"><div class="l">Tipo</div>${segF('type', [['debit', 'Débito, Pix, dinheiro'], ['credit', 'Crédito']], d.type)}</div>${d.type === 'credit' ? `<div class="two">${numF('close', d.close, 'Dia que fecha')}${numF('due', d.due, 'Dia que vence')}</div>${moneyS('limit', d.limit, 'Limite do cartão (opcional)')}<p class="mu sm" style="margin-top:8px">Compra no crédito conta no mês em que a fatura vence. Não cadastre o número do cartão.</p>` : ''}` : ''}`, `<button class="btn p" data-a="save">Salvar</button>${d.id && DB[d.k].length > 1 ? '<button class="btn d" data-a="del">Apagar</button>' : ''}`); },
   claude: d => sheet('Enviar para o Claude', `<p>Gera um resumo com meses, gastos, rendas e metas, já com o pedido de avaliação. Escolha o app do Claude no menu de compartilhar, ou copie e cole numa conversa.</p><button class="sw ${d.hide ? 'on' : ''}" role="switch" aria-checked="${!!d.hide}" data-a="tog" data-k="hide"><span>Esconder nomes de pessoas e rendas</span><i></i></button><p class="mu sm">As descrições dos gastos vão como você escreveu.</p>`, `<button class="btn p" data-a="cshare">Compartilhar arquivo</button><button class="btn" data-a="ccopy">Copiar texto</button>`),
@@ -537,7 +553,7 @@ function render() {
   else {
     $('#app').innerHTML = { home: vHome, list: vList, goals: vGoals, set: vSet }[tab]();
     const b = (t, i, l) => `<button class="${tab === t ? 'on' : ''}" ${tab === t ? 'aria-current="page"' : ''} data-a="tab" data-v="${t}">${ic(i)}${l}</button>`;
-    $('#nav').innerHTML = `<nav><div>${b('home', 'home', 'Início')}${b('list', 'list', 'Lançamentos')}<button class="add" data-a="new" data-v="${tab === 'list' ? seg : 'exp'}" aria-label="Registrar gasto ou renda"><i>${ic('plus')}</i></button>${b('goals', 'flag', 'Metas')}${b('set', 'set', 'Ajustes')}</div></nav>`;
+    $('#nav').innerHTML = `<nav><div>${b('home', 'home', 'Início')}${b('list', 'list', 'Lançamentos')}<button class="add" data-a="new" data-v="${tab === 'list' ? seg : 'exp'}" aria-label="Registrar gasto ou renda"><i>${ic('plus')}</i></button>${b('goals', 'flag', 'Guardado')}${b('set', 'set', 'Ajustes')}</div></nav>`;
   }
   rSheet();
 }
@@ -593,10 +609,14 @@ function doSave() {
   } else if (t === 'goal') {
     if (!d.target) return toast('Coloque quanto quer juntar.'); if (!d.months) return toast('Coloque o prazo em meses.');
     const g = draftGoal(d); g.id = g.id || uid(); put('goals', g); S = null; commit(); toast('Meta salva');
+  } else if (t === 'box') {
+    if (!name) return toast('Coloque um nome.');
+    const old = DB.goals.find(x => x.id === d.id); put('goals', { id: d.id || uid(), name, target: 0, initial: d.initial || 0, deadline: old ? old.deadline : ymAdd(nowYM(), 12), rate: 0, reserve: !!d.reserve, moves: old ? old.moves : [] }); S = null; commit(); toast('Caixinha salva');
   } else if (t === 'goalv') {
+    if (d.mk === 'fix') { const g = DB.goals.find(x => x.id === d.id), df = d.amount - goalSaved(g); if (df) g.moves.push({ id: uid(), date: todayISO(), amount: df, kind: 'yield', ts: Date.now() }); d.amount = 0; d.mk = 'in'; commit(); return toast('Valor corrigido'); }
     if (!d.amount) return toast('Coloque o valor primeiro.');
-    const g = DB.goals.find(x => x.id === d.id); if (d.mk === 'out' && d.amount > goalSaved(g)) return toast('Não dá para retirar mais do que tem na meta.');
-    g.moves.push({ id: uid(), date: todayISO(), amount: d.mk === 'out' ? -d.amount : d.amount, kind: d.mk === 'yield' ? 'yield' : 'move', ts: Date.now() }); d.amount = 0; commit(); toast('Registrado');
+    const g = DB.goals.find(x => x.id === d.id); if (d.mk === 'out' && d.amount > goalSaved(g)) return toast('Não dá para retirar mais do que tem guardado aqui.');
+    g.moves.push({ id: uid(), date: todayISO(), amount: d.mk === 'out' ? -d.amount : d.amount, kind: 'move', ts: Date.now() }); d.amount = 0; commit(); toast('Registrado');
   } else if (t === 'ed') {
     if (!name) return toast('Coloque um nome.');
     const { k, back, ...o } = d; o.name = name; o.id = o.id || uid(); if (k === 'accs') { o.close = clampDay(o.close); o.due = clampDay(o.due); }
@@ -610,6 +630,7 @@ function doDel() {
     if (x.kind === 'fixed' || x.kind === 'variable') return ask('Apagar “' + (x.name || by(DB.cats, x.cat).name) + '”?', 'Encerrar mantém o histórico dos meses anteriores. Apagar tudo remove de todos os meses.', [...(d.pm > x.start ? [['Encerrar a partir de ' + mName(d.pm), 'p', () => { x.end = ymAdd(d.pm, -1); fin('Encerrado'); }]] : []), ['Apagar de todos os meses', 'd', all]]);
     return ask('Apagar este lançamento?', x.kind === 'inst' ? 'Todas as parcelas somem.' : 'Não dá para desfazer.', [['Apagar', 'd', all]]);
   }
+  if (t === 'box') return ask('Apagar a caixinha?', 'O valor sai do total e não volta para o disponível. Se gastou ou resgatou, use “Retirei” antes.', [['Apagar caixinha', 'd', () => { DB.goals = DB.goals.filter(g => g.id !== d.id); fin('Caixinha apagada'); }]]);
   if (t === 'goal') return ask('Apagar a meta?', 'O histórico dela também some.', [['Apagar meta', 'd', () => { DB.goals = DB.goals.filter(g => g.id !== d.id); fin('Meta apagada'); }]]);
   if (t === 'ed') {
     const f = { persons: 'person', accs: 'acc', cats: 'cat', itypes: 'itype' }[d.k], to = DB[d.k].find(x => x.id !== d.id), use = [...DB.expenses, ...DB.incomes].filter(x => x[f] === d.id);
@@ -638,7 +659,8 @@ const ACT = {
   person: e => { fp = e.v; seg = 'exp'; tab = 'list'; scrollTo(0, 0); render(); }, card: e => { tab = 'list'; seg = 'exp'; fp = ''; scrollTo(0, 0); render(); },
   start: () => { const a = $('#w1').value.trim(), b = $('#w2').value.trim(); DB = blank(); DB.started = true; if (a) DB.persons[0].name = a; if (b) DB.persons.push({ id: uid(), name: b, color: '#6FA8DC' }); tab = 'home'; commit(); scrollTo(0, 0); },
   demo: () => { DB = demoData(); commit(); scrollTo(0, 0); }, new: e => open(e.v, e.v === 'inc' ? newInc() : newExp()), newgoal: () => open('goal', { name: '', target: 0, initial: 0, months: 12, rateS: '', reserve: false }),
-  goal: e => open('goalv', { id: e.v, mk: 'in', amount: 0 }), edgoal: e => { const g = DB.goals.find(x => x.id === e.v); open('goal', { ...g, months: goalPlan(g).n, rateS: g.rate ? String(g.rate).replace('.', ',') : '' }); },
+  goal: e => open('goalv', { id: e.v, mk: 'in', amount: 0 }), edgoal: e => { const g = DB.goals.find(x => x.id === e.v); if (!isGoal(g)) return open('box', { ...g }); open('goal', { ...g, months: goalPlan(g).n, rateS: g.rate ? String(g.rate).replace('.', ',') : '' }); },
+  newbox: () => open('box', { name: '', initial: 0, reserve: false }), togoal: e => { const g = DB.goals.find(x => x.id === e.v); open('goal', { ...g, months: 12, rateS: '' }); },
   edexp: e => open('exp', edit(DB.expenses.find(x => x.id === e.v), e.m)), edinc: e => open('inc', edit(DB.incomes.find(x => x.id === e.v), e.m)), varinc: e => open('varinc', { id: e.v, amount: 0, date: newDate() }),
   bal: () => { const b = DB.settings.balance ? balanceNow() : 0; open('bal', { amount: Math.abs(b), neg: b < 0 }); }, health: () => open('health'), claude: () => open('claude', { hide: false }), close, save: doSave, del: doDel, backup, pick: () => $('#file').click(),
   ed: e => { const x = DB[e.k].find(z => z.id === e.v), n = DB[e.k].length, back = S && S.t === 'exp' ? S : null; open('ed', { k: e.k, back, ...(x || { name: '', ...{ persons: { color: COLORS[(n * 4) % 10] }, cats: { color: COLORS[n % 10], limit: 0 }, accs: { type: 'credit', close: 1, due: 10, limit: 0 }, itypes: {} }[e.k] }) }); },
