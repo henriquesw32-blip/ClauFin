@@ -54,6 +54,36 @@ nav{position:fixed;z-index:5;left:0;right:0;bottom:0;background:color-mix(in srg
 .balb{display:block;width:100%;text-align:center}.balb span{display:block}.balb .lab+.big{margin:2px 0 4px}
 .row.tot b,.row.tot .num{font-weight:700;font-size:18px}.row.tot .num{color:var(--ac)}
 .btn+.btn.alt{margin-top:0}.btn.alt{background:var(--ln)}.ver p.cr,.ver .cr{color:var(--r)}.ver .row:first-of-type{margin-top:12px}
+.brand,nav .add span{display:none}
+@media(hover:hover){.row[data-a]:hover,.sw:hover{opacity:.82}.btn:hover,.chip:hover,.pill:hover{filter:brightness(1.12)}}
+/* computador */
+@media(min-width:900px){
+body.on #app{max-width:none;margin:0 0 0 232px;padding-bottom:40px}
+nav{right:auto;top:0;width:232px;border-top:0;border-right:1px solid var(--ln);background:var(--s1);padding:26px 16px}
+nav div{display:flex;flex-direction:column;height:auto;gap:6px;margin:0}
+.brand{display:block;font:700 24px/1 ui-rounded,-apple-system,"Segoe UI",sans-serif;letter-spacing:-.02em;padding:0 12px 18px}
+nav button{flex-direction:row;justify-content:flex-start;gap:12px;font-size:16px;min-height:48px;padding:0 14px;border-radius:13px}
+nav button:not(.add):hover{background:var(--s2)}nav button.on{background:var(--s2);font-weight:600}
+nav .add{order:-1;background:var(--ac);color:var(--onac);font-weight:600;justify-content:center;margin-bottom:12px}nav .brand{order:-2}
+nav .add i{width:auto;height:auto;background:none}nav .add svg{width:22px;height:22px}nav .add span{display:inline}
+.pg{max-width:1360px;margin:0 auto;padding:0 32px}.top{max-width:1360px;margin:0 auto;padding:32px 32px 8px}.top h1{font-size:34px}
+.sky{min-height:340px;padding-top:14px}.sky .mnav{max-width:420px;margin:0 auto}.hero{padding-top:12px}.hero .big{font-size:58px}.balb{max-width:520px;margin:0 auto}
+.io{max-width:640px;margin:0 auto;padding:18px 0 66px}.io b{font-size:22px}
+.pg .mnav{max-width:420px;margin:0 auto}.pg>.seg{max-width:480px;width:100%}
+.pg>.sec{border:0;background:var(--s1);border-radius:20px;padding:20px 22px}
+.pg .ver{background:var(--s2)}
+.cs{column-count:2;column-gap:20px;padding-top:20px}.cs>.sec{break-inside:avoid;margin-bottom:20px}.cs>.note,.cs>.empty,.cs>p{column-span:all;margin:0 0 20px;padding-top:14px}
+.gr{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:18px;align-items:start}.gr>*{grid-column:1/-1;min-width:0}.gr>.sec{grid-column:auto}.gr>.sec:only-of-type{grid-column:1/-1}.gr>.btn{max-width:320px;margin:0}.chips.x{margin:0;padding:4px 0}
+.hist{height:190px}.hist i{width:22px}
+.ov{align-items:center;padding:24px}.sh{border-radius:24px;max-height:min(88dvh,820px)}.ft{padding-bottom:18px}
+#toast{left:calc(50% + 116px);bottom:32px}
+}
+@media(min-width:1560px){.cs{column-count:3}}
+@media(min-width:900px){
+body:not(.on){background:linear-gradient(#0D0B10,#1b1317 45%,#6b3427 100%) fixed}body:not(.on) #app{display:grid;place-items:center;padding:32px 0}
+.wel{background:none;min-height:0;width:460px;padding:24px}.wel .sp{flex:none;min-height:28px}
+.note .btn{max-width:260px}.gr>.mnav{margin:0;max-width:340px}
+}
 </style></head>
 <body><div id="app"></div><div id="nav"></div><div id="sheet"></div><div id="ask"></div><div id="toast" role="status" hidden></div><input type="file" id="file" accept=".json,application/json" hidden>
 <script>/* ClauFin – regras e cálculos (sem tela). Todo dinheiro é guardado em centavos inteiros. */
@@ -443,7 +473,7 @@ function vHome() {
   <div class="sun" style="bottom:${Math.round(-70 + (ratio + .2) * 190)}px"></div>${mnav()}
   <div class="hero">${bal == null ? `<div class="lab">${lab}</div><div class="big num">${brl(M > now ? m.projLeft : m.left)}</div>` : `<button class="balb" data-a="bal"><span class="lab">Você tem hoje</span><span class="big num">${brl(bal)}</span><span class="lab">Fecha o mês com <b class="num">${brl(end)}</b></span></button>`}<button class="pill" data-a="health">${ic(h.status === 'r' ? 'rr' : h.status)}${h.label}</button></div>
   <div class="io num"><div><span>Entra</span><b>${brl(m.inc)}</b></div><div><span>Sai</span><b>${brl(M > now ? m.proj : m.exp)}</b></div></div>
-  <svg class="hill" viewBox="0 0 400 46" preserveAspectRatio="none"><path d="M0 46V34h50V28h70v-6h80v-7h80V8h70V0h50v46z"/></svg></div><div class="pg">`;
+  <svg class="hill" viewBox="0 0 400 46" preserveAspectRatio="none"><path d="M0 46V34h50V28h70v-6h80v-7h80V8h70V0h50v46z"/></svg></div><div class="pg cs">`;
   if (DB.demo) H += `<div class="note"><b>Você está vendo um exemplo</b>Os números são inventados.<button class="btn p" data-a="clear">Limpar e começar o meu</button></div>`;
   else if (isIOS && !standalone) H += `<div class="note"><b>Instale na Tela de Início</b>No Safari: Compartilhar, depois “Adicionar à Tela de Início”. O que for cadastrado aqui não vai junto para o app instalado.</div>`;
   if (!storageOK) H += `<div class="note"><b class="cr">Os dados não estão sendo salvos</b>Este navegador bloqueou o armazenamento. Exporte um backup antes de fechar.</div>`;
@@ -497,7 +527,7 @@ function vCred() {
     ${later ? `<div class="row"><span class="m"><b>Parcelas das próximas faturas</b></span><span class="num">${brl(later)}</span></div>` : ''}
     ${pays.length ? `<p class="mu sm" style="margin-top:16px">Pagamentos</p>${pays.map(p => `<div class="row"><span class="m">${dBR(p.date)}<small>Fatura de ${mName(p.bill)}</small></span><span class="num">${brl(p.amount)}</span><button style="width:44px;height:44px;display:grid;place-items:center" data-a="delpay" data-v="${esc(p.id)}" aria-label="Desfazer pagamento">${ic('x', 'mu')}</button></div>`).join('')}` : ''}</section>`;
   }).join('') : `<div class="empty"><b>Nenhum cartão cadastrado</b>Informe o dia que fecha e o dia que vence. O app separa as faturas para você.</div>`;
-  return `<div class="top"><h1>Lançamentos</h1></div><div class="pg">${segList()}${c.length ? `<p class="mu" style="padding-top:8px">A pagar no crédito: <b class="num" style="color:var(--tx)">${brl(sum(c.map(creditDue)))}</b></p>` : ''}${body}<button class="btn ${c.length ? '' : 'p'}" data-a="ed" data-k="accs">${c.length ? 'Adicionar outro cartão' : 'Cadastrar cartão'}</button></div>`;
+  return `<div class="top"><h1>Lançamentos</h1></div><div class="pg gr">${segList()}${c.length ? `<p class="mu" style="padding-top:8px">A pagar no crédito: <b class="num" style="color:var(--tx)">${brl(sum(c.map(creditDue)))}</b></p>` : ''}${body}<button class="btn ${c.length ? '' : 'p'}" data-a="ed" data-k="accs">${c.length ? 'Adicionar outro cartão' : 'Cadastrar cartão'}</button></div>`;
 }
 function vList() {
   if (seg === 'cred') return vCred();
@@ -512,19 +542,19 @@ function vList() {
     H = L.length ? `<section class="sec">${L.map(i => `<button class="row" data-a="${i.kind === 'variable' ? 'varinc' : 'edinc'}" data-v="${esc(i.id)}" data-m="${i.pm}"><span class="m"><b>${esc(i.name)}</b><small>${esc(by(DB.itypes, i.itype).name)} · ${{ fixed: 'fixa', variable: 'variável', once: 'única' }[i.kind]}${DB.persons.length > 1 ? ' · ' + esc(by(DB.persons, i.person).name) : ''}</small>${i.kind === 'variable' ? `<small class="num">Recebido ${brl(i.got)}${M >= nowYM() ? ' de ' + brl(i.est) + ' previstos' : ''}</small>` : ''}</span><span class="num">${brl(i.amount)}</span></button>`).join('')}</section>` : '';
   }
   if (!L.length) H = `<div class="empty"><b>${seg === 'exp' ? 'Nenhum gasto' : 'Nenhuma renda'} em ${mName(M)}</b>Toque no + para registrar.</div>`;
-  return `<div class="top"><h1>Lançamentos</h1></div><div class="pg">${segList()}${mnav()}${chips}${L.length ? `<p class="mu" style="padding-top:12px">Total <b class="num" style="color:var(--tx)">${brl(sum(L.map(x => x.amount)))}</b></p>` : ''}${H}</div>`;
+  return `<div class="top"><h1>Lançamentos</h1></div><div class="pg gr">${segList()}${mnav()}${chips}${L.length ? `<p class="mu" style="padding-top:12px">Total <b class="num" style="color:var(--tx)">${brl(sum(L.map(x => x.amount)))}</b></p>` : ''}${H}</div>`;
 }
 function vGoals() {
   const G = DB.goals.filter(isGoal), B = DB.goals.filter(g => !isGoal(g)), need = sum(G.map(g => goalPlan(g).need));
   const goals = G.length ? `<p class="mu" style="padding-top:8px">Guardar por mês, somando tudo: <b class="num" style="color:var(--tx)">${brl(need)}</b></p><section class="sec">${G.map(goalRow).join('')}</section>` : `<div class="empty"><b>O que você quer juntar?</b>Coloque o valor e o prazo. O app calcula quanto guardar por mês e avisa se cabe no seu bolso.</div>`;
   const boxes = B.length ? `<p class="mu" style="padding-top:8px">Total nas caixinhas: <b class="num" style="color:var(--tx)">${brl(sum(B.map(goalSaved)))}</b></p><section class="sec">${B.map(boxRow).join('')}</section>` : `<div class="empty"><b>Dinheiro já separado</b>Cadastre aqui as caixinhas do banco. Elas não têm prazo nem valor para alcançar.</div>`;
-  return `<div class="top"><h1>${gseg === 'box' ? 'Caixinhas' : 'Metas'}</h1></div><div class="pg"><div class="seg"><button class="${gseg === 'goal' ? 'on' : ''}" data-a="gseg" data-v="goal">Metas</button><button class="${gseg === 'box' ? 'on' : ''}" data-a="gseg" data-v="box">Caixinhas</button></div>${gseg === 'box' ? boxes + '<button class="btn p" data-a="newbox">Nova caixinha</button>' : goals + '<button class="btn p" data-a="newgoal">Nova meta</button>'}</div>`;
+  return `<div class="top"><h1>${gseg === 'box' ? 'Caixinhas' : 'Metas'}</h1></div><div class="pg gr"><div class="seg"><button class="${gseg === 'goal' ? 'on' : ''}" data-a="gseg" data-v="goal">Metas</button><button class="${gseg === 'box' ? 'on' : ''}" data-a="gseg" data-v="box">Caixinhas</button></div>${gseg === 'box' ? boxes + '<button class="btn p" data-a="newbox">Nova caixinha</button>' : goals + '<button class="btn p" data-a="newgoal">Nova meta</button>'}</div>`;
 }
 function vSet() {
   const s = DB.settings, li = (k, arr, sub) => `${arr.map(x => `<button class="row" data-a="ed" data-k="${k}" data-v="${esc(x.id)}">${x.color ? `<i class="dot" style="background:${x.color}"></i>` : ''}<span class="m"><b>${esc(x.name)}</b>${sub ? `<small class="num">${sub(x)}</small>` : ''}</span>${ic('r', 'mu')}</button>`).join('')}`;
   const sec = (t, k, body) => `<section class="sec"><h2>${t}${k ? `<button data-a="ed" data-k="${k}">Adicionar</button>` : ''}</h2>${body}</section>`;
   const HL = { spendG: 'Gastos: verde até (% da renda)', spendY: 'Gastos: amarelo até (% da renda)', credG: 'Crédito: verde até (% da renda)', credY: 'Crédito: amarelo até (% da renda)', resG: 'Reserva: verde com (meses)', resY: 'Reserva: amarelo com (meses)' };
-  return `<div class="top"><h1>Ajustes</h1></div><div class="pg">
+  return `<div class="top"><h1>Ajustes</h1></div><div class="pg cs">
   ${sec('Seus dados', '', `<p class="mu sm" style="margin-bottom:12px">Tudo fica só neste aparelho. Último backup: ${DB.lastBackup ? dBR(DB.lastBackup) + '/' + DB.lastBackup.slice(0, 4) : 'nenhum'}.</p><button class="btn p" data-a="claude">Enviar para o Claude avaliar</button><button class="btn" data-a="backup">Fazer backup</button><button class="btn" data-a="pick">Restaurar ou trazer de outro celular</button><p class="mu sm" style="margin-top:12px">Trocou de celular? Faça o backup no antigo, envie o arquivo (AirDrop, iCloud, e-mail) e restaure no novo. O arquivo não tem senha: guarde em lugar seguro.</p>`)}
   ${sec('Saldo atual', '', `<button class="row" data-a="bal"><span class="m"><b>${s.balance ? 'Você tem hoje' : 'Ainda não informado'}</b><small>Toque para ${s.balance ? 'corrigir' : 'informar'}</small></span>${s.balance ? `<span class="num">${brl(balanceNow())}</span>` : ''}${ic('r', 'mu')}</button>`)}
   ${sec('Pessoas', 'persons', li('persons', DB.persons))}
@@ -588,11 +618,11 @@ function verdict(g) {
 }
 
 function render() {
-  theme(); if (!DB.started) { $('#app').innerHTML = vWelcome(); $('#nav').innerHTML = ''; }
+  theme(); document.body.classList.toggle('on', DB.started); if (!DB.started) { $('#app').innerHTML = vWelcome(); $('#nav').innerHTML = ''; }
   else {
     $('#app').innerHTML = { home: vHome, list: vList, goals: vGoals, set: vSet }[tab]();
     const b = (t, i, l) => `<button class="${tab === t ? 'on' : ''}" ${tab === t ? 'aria-current="page"' : ''} data-a="tab" data-v="${t}">${ic(i)}${l}</button>`;
-    $('#nav').innerHTML = `<nav><div>${b('home', 'home', 'Início')}${b('list', 'list', 'Lançamentos')}<button class="add" data-a="new" data-v="${tab === 'list' && seg === 'inc' ? 'inc' : 'exp'}" aria-label="Registrar gasto ou renda"><i>${ic('plus')}</i></button>${b('goals', 'flag', 'Metas')}${b('set', 'set', 'Ajustes')}</div></nav>`;
+    $('#nav').innerHTML = `<nav><div><b class="brand">ClauFin</b>${b('home', 'home', 'Início')}${b('list', 'list', 'Lançamentos')}<button class="add" data-a="new" data-v="${tab === 'list' && seg === 'inc' ? 'inc' : 'exp'}" aria-label="Registrar gasto ou renda"><i>${ic('plus')}</i><span>Registrar</span></button>${b('goals', 'flag', 'Metas')}${b('set', 'set', 'Ajustes')}</div></nav>`;
   }
   rSheet();
 }
@@ -740,6 +770,7 @@ document.addEventListener('change', ev => {
   else if (el.dataset.h) { const H = DB.settings.health, k = el.dataset.h; const v = parseInt(el.value, 10); H[k] = Number.isFinite(v) ? Math.min(1000, Math.max(0, v)) : DEFAULT_HEALTH[k]; el.value = H[k]; const p = k.slice(0, -1); if (p === 'res' ? H.resG < H.resY : H[p + 'G'] > H[p + 'Y']) toast('O limite do verde está passando do amarelo.'); save(); }
   else if (el.dataset.ve != null) { const c = maskCents(el); DB.settings.varEst = el.value === '' ? null : c; commit(); }
 });
+document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (ASK) { ASK = null; rSheet(); } else if (S) close(); });
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', theme);
 let day = todayISO(); document.addEventListener('visibilitychange', () => { if (!document.hidden && todayISO() !== day) { if (M === day.slice(0, 7)) M = nowYM(); day = todayISO(); memo = {}; if (!S) render(); } });
 load().then(render);
